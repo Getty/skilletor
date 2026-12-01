@@ -11,7 +11,7 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { homeEnv } from "./helpers/harness.ts";
@@ -29,6 +29,11 @@ let launcher: string;
 let getty: NodeJS.ProcessEnv;
 /** The same with this checkout's real bundle. */
 let real: string;
+// Where every run starts: a symlink to a directory, as a temp directory on macOS is one
+// (/var -> /private/var). The entry reports the directory by its real path (getcwd), whatever
+// the caller called it, so "the caller's cwd" is asserted as one directory, through realpathSync;
+// with the link a comparison of the two spellings fails on every POSIX system (k291).
+let cwd: string;
 
 /** This checkout's bin/skilletor, bootstrap/getty-bun.sh and the polyglot in `dir`. */
 function copyLaunchers(dir: string): void {
@@ -56,12 +61,15 @@ before(() => {
   spawnSync("chmod", ["755", join(real, "bin", "skilletor")]);
   mkdirSync(join(real, "dist"));
   copyFileSync(join(repo, "dist", "skilletor.js"), join(real, "dist", "skilletor.js"));
+  mkdirSync(join(tmp.dir, "work"));
+  cwd = join(tmp.dir, "work link");
+  symlinkSync("work", cwd);
 });
 
 after(() => tmp?.cleanup());
 
 function run(path: string, args: string[], env: NodeJS.ProcessEnv = getty, input = "") {
-  return spawnSync(path, args, { encoding: "utf8", cwd: tmp.dir, input, env: { PATH: process.env.PATH, ...homeEnv(tmp.dir), ...env } });
+  return spawnSync(path, args, { encoding: "utf8", cwd, input, env: { PATH: process.env.PATH, ...homeEnv(tmp.dir), ...env } });
 }
 
 function assertStub(path: string) {
@@ -71,7 +79,7 @@ function assertStub(path: string) {
   assert.equal(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout) as { args: string[]; cwd: string };
   assert.deepEqual(out.args, args);
-  assert.equal(out.cwd, tmp.dir);
+  assert.equal(realpathSync(out.cwd), realpathSync(cwd));
 }
 
 test("the launcher runs dist/ of its own checkout through the starter, every argument passed on", { skip }, () => {
@@ -193,7 +201,7 @@ for (const { shell, skip: skipShell } of HOOK_SHELLS) {
         const out = JSON.parse(r.stdout) as { args: string[]; stdin: string; cwd: string };
         assert.deepEqual(out.args, ["hook", EVENTS[event], "claude-code"], at);
         assert.equal(out.stdin, input, at);
-        assert.equal(out.cwd, tmp.dir, at);
+        assert.equal(realpathSync(out.cwd), realpathSync(cwd), at);
       }
     }
   });
