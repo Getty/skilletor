@@ -378,7 +378,8 @@ function readStdin(): Promise<string> {
 }
 
 /** The host a hook line names: `hook <event> <host>`, positional because a getty-bun starter's
- *  entry arguments never begin with `-` (k281). `--harness <host>` (or `=<host>`) is the
+ *  entry arguments could not begin with `-` before agent-bun-runtime 0.2.0 (k281), and a plain
+ *  word still means the same to every hook shell. `--harness <host>` (or `=<host>`) is the
  *  deprecated spelling of hook lines written before; it still works so they keep working. */
 function hookHost(args: string[]): string | undefined {
   const at = args.indexOf("--harness");

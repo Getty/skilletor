@@ -497,16 +497,18 @@ export type BackgroundSpawn = (command: string, args: string[], options: SpawnOp
 
 /** The variables the getty-bun starters remove from Bun's environment (contract, "Bun without the
  *  project"): each adds a preload, starts the debugger, resolves modules outside the plugin or
- *  picks a code cache directory. */
+ *  picks a code cache directory. BUN_RUNTIME_TRANSPILER_CACHE_PATH is not among them: from
+ *  agent-bun-runtime 0.2.0 the starters set it to 0 (removed, Bun would pick a cache directory in
+ *  the user's home), and so does `defaultBackground`. */
 export const BUN_DROPPED_ENV = [
   "BUN_OPTIONS", "BUN_INSPECT_PRELOAD", "BUN_INSPECT", "BUN_INSPECT_CONNECT_TO", "NODE_PATH", "NODE_COMPILE_CACHE",
-  "BUN_RUNTIME_TRANSPILER_CACHE_PATH", "BUN_INTERNAL_WEBVIEW_HOST",
+  "BUN_INTERNAL_WEBVIEW_HOST",
 ];
 
 /** Start `hook __sync-background` as a detached process of the running runtime (the default
  *  `background`). Under Bun it gets the starters' isolation (k278): the child inherits the
  *  hook's cwd – the user's project – whose bunfig.toml and .env* files would otherwise reach it,
- *  as would the variables in BUN_DROPPED_ENV. */
+ *  as would the variables in BUN_DROPPED_ENV; its transpiler cache stays off (k290). */
 export function defaultBackground(ctx: HookContext, spawnChild: BackgroundSpawn = spawn): void {
   if (!ctx.binPath) return;
   const env: NodeJS.ProcessEnv = { ...process.env, SKILLETOR_PROJECT_DIR: ctx.projectDir ?? "" };
@@ -514,6 +516,7 @@ export function defaultBackground(ctx: HookContext, spawnChild: BackgroundSpawn 
   if (process.versions.bun) {
     flags.push("--no-install", `--config=${emptyBunConfig(ctx)}`, "--no-env-file");
     for (const name of BUN_DROPPED_ENV) delete env[name];
+    env.BUN_RUNTIME_TRANSPILER_CACHE_PATH = "0";
   }
   const child = spawnChild(process.execPath, [...flags, ctx.binPath, "hook", "__sync-background"], {
     detached: true,

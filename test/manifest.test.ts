@@ -31,39 +31,46 @@ test("every path a manifest references exists", () => {
 });
 
 const STARTER = "bootstrap/getty-bun.sh";
+const POLYGLOT = "bootstrap/getty-bun.cmd";
 const POWERSHELL = "powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File";
 
-// k281: every hook starts the getty-bun starter with the bundle, the event and the host as
-// positional arguments (entry arguments never begin with `-`), and allows 600 s: the first hook
-// after an install or a Bun bump installs Bun, behind the starter's lock wait.
-test("hook commands run the getty-bun starter from the plugin root the harness sets", () => {
-  const hooks = json("hooks/hooks.json").hooks as Record<string, { hooks: { command: string; args?: string[]; timeout: number }[] }[]>;
+// k281, k290: every Claude Code hook dot-sources the getty-bun polyglot in shell form (no `args`),
+// the one line that starts under `sh -c`, Git Bash and PowerShell alike (agent-bun-runtime ADR
+// 0010): the polyglot call first, the root double-quoted, then the bundle, the event and the host
+// as plain words, and `; exit $LASTEXITCODE` for PowerShell. 600 s: the first hook after an
+// install or a Bun bump installs Bun, behind the starter's lock wait.
+test("hook commands dot-source the getty-bun polyglot from the plugin root the harness sets", () => {
+  const hooks = json("hooks/hooks.json").hooks as Record<string, { hooks: { command: string; args?: string[]; shell?: string; timeout: number }[] }[]>;
   assert.deepEqual(Object.keys(hooks).sort(), ["CwdChanged", "PostToolUse", "SessionStart", "UserPromptSubmit"]);
-  for (const groups of Object.values(hooks)) {
+  const events: Record<string, string> = {
+    SessionStart: "session-start", UserPromptSubmit: "user-prompt-submit", CwdChanged: "cwd-changed", PostToolUse: "post-tool-use",
+  };
+  for (const [event, groups] of Object.entries(hooks)) {
     for (const g of groups) {
       for (const h of g.hooks) {
-        // Exec form: no shell, so no quoting; `sh` from PATH.
-        assert.equal(h.command, "sh");
-        assert.deepEqual(h.args?.slice(0, 4), [`\${CLAUDE_PLUGIN_ROOT}/${STARTER}`, "run", "dist/skilletor.js", "hook"]);
-        assert.equal(h.args?.[5], "claude-code");
-        assert.equal(h.args?.length, 6);
+        assert.equal(h.command,
+          `. "\${CLAUDE_PLUGIN_ROOT}/${POLYGLOT}" run dist/skilletor.js hook ${events[event]} claude-code; exit $LASTEXITCODE`);
+        // Shell form, in the host's default shell per platform: `args` would make it exec form.
+        assert.equal(h.args, undefined);
+        assert.equal(h.shell, undefined);
         assert.equal(h.timeout, 600);
       }
     }
   }
-  assert.ok(existsSync(join(root, STARTER)));
-  assert.ok(existsSync(join(root, "bootstrap", "getty-bun.ps1")));
+  for (const file of [STARTER, "bootstrap/getty-bun.ps1", POLYGLOT]) assert.ok(existsSync(join(root, file)), file);
   assert.equal(JSON.stringify(hooks).includes("--harness"), false);
 });
 
-// The starters are committed copies of the getty-bun-install render (k286), never edited here.
-test("bootstrap/ holds the rendered starters unchanged, and their pin is package.json's", () => {
-  for (const file of ["getty-bun.sh", "getty-bun.ps1"]) {
+// The starters and the polyglot are committed copies of the getty-bun-install render (k286),
+// never edited here. The polyglot is read by sh and by cmd.exe: ASCII, LF only.
+test("bootstrap/ holds the rendered starters and the polyglot unchanged, and their pin is package.json's", () => {
+  for (const file of ["getty-bun.sh", "getty-bun.ps1", "getty-bun.cmd"]) {
     assert.ok(readFileSync(join(root, "bootstrap", file)).equals(
       readFileSync(join(root, "skills", "getty-bun-install", "bootstrap", file))), file);
   }
   const bun = (pkg.gettyBun as { bunVersion: string }).bunVersion;
   assert.match(readFileSync(join(root, STARTER), "utf8"), new RegExp(`^# version ${bun.replace(/\./g, "\\.")}$`, "m"));
+  assert.doesNotMatch(readFileSync(join(root, POLYGLOT), "latin1"), /[\r\x80-\xff]/);
 });
 
 // k50 (spec §14.5, §14.8): the Codex plugin has its own hooks file, the Claude one is untouched.
@@ -82,23 +89,22 @@ test("codex-hooks.json = hooks.json without CwdChanged and PostToolUse, host cod
   assert.deepEqual(forClaude.PostToolUse, [{
     matcher: "Bash",
     hooks: [{
-      type: "command", if: "Bash(cd *)", command: "sh",
-      args: [`\${CLAUDE_PLUGIN_ROOT}/${STARTER}`, "run", "dist/skilletor.js", "hook", "post-tool-use", "claude-code"],
+      type: "command", if: "Bash(cd *)",
+      command: `. "\${CLAUDE_PLUGIN_ROOT}/${POLYGLOT}" run dist/skilletor.js hook post-tool-use claude-code; exit $LASTEXITCODE`,
       timeout: 600,
     }],
   }]);
-  // Derive the expected Codex file from the Claude one: Codex reads no args, so they go into
-  // the command text, the root quoted, the host codex.
+  // Derive the expected Codex file from the Claude one: Codex has a line per OS (command,
+  // commandWindows), so it calls the starters themselves, not the polyglot; the host is codex.
   const expected = JSON.parse(JSON.stringify(forClaude)) as Groups;
   delete expected.CwdChanged;
   delete expected.PostToolUse;
   for (const groups of Object.values(expected)) {
     for (const g of groups) {
       for (const h of g.hooks) {
-        const event = (h.args as string[])[4];
+        const event = /^\. "[^"]+" run dist\/skilletor\.js hook ([a-z-]+) claude-code; /.exec(h.command as string)![1];
         h.command = `sh "\${PLUGIN_ROOT}/${STARTER}" run dist/skilletor.js hook ${event} codex`;
         h.commandWindows = `${POWERSHELL} "\${PLUGIN_ROOT}\\bootstrap\\getty-bun.ps1" run dist/skilletor.js hook ${event} codex`;
-        delete h.args;
       }
     }
   }

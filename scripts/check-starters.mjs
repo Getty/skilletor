@@ -9,7 +9,8 @@
 //      the new lock (a fresh checkout has none, so only a byte- and mode-identical render is
 //      adopted), every locked hash matches the file, no file is outside the lock, and git sees no
 //      change under skills/getty-bun-install;
-//   2. bootstrap/getty-bun.{sh,ps1} equal the copies in skills/getty-bun-install/bootstrap/;
+//   2. bootstrap/getty-bun.{sh,ps1,cmd} (the starters and the polyglot hooks/hooks.json
+//      dot-sources) equal the copies in skills/getty-bun-install/bootstrap/;
 //   3. bootstrap/getty-bun.sh pins package.json gettyBun.bunVersion ("# version X");
 //   4. package.json gettyBun satisfies agent-bun-runtime's requirement.schema.json at the pinned
 //      ref (the copy the sync just installed) and equals vars.bun_version.
@@ -88,12 +89,12 @@ const git = spawnSync("git", ["status", "--porcelain", "--untracked-files=all", 
 if (git.status !== 0) problem(`git status failed: ${git.stderr.trim()}`);
 else if (git.stdout !== "") problem(`the sync changed ${SKILL}:\n${git.stdout.trimEnd()}\n${execFileSync("git", ["diff", "--", SKILL], { cwd: root, encoding: "utf8" })}`);
 
-// 2. The plugin's copies equal the rendered starters.
-for (const name of ["getty-bun.sh", "getty-bun.ps1"]) {
+// 2. The plugin's copies equal the rendered starters and polyglot.
+for (const name of ["getty-bun.sh", "getty-bun.ps1", "getty-bun.cmd"]) {
   const copy = `bootstrap/${name}`;
   const rendered = `${SKILL}/bootstrap/${name}`;
   if (!existsSync(at(copy)) || !existsSync(at(rendered)) || !readFileSync(at(copy)).equals(readFileSync(at(rendered)))) {
-    problem(`${copy} differs from ${rendered}: copy the rendered starter into bootstrap/`);
+    problem(`${copy} differs from ${rendered}: copy the rendered file into bootstrap/`);
   }
 }
 

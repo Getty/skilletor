@@ -6,8 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/bootstrap/getty-bun.sh", "run", "dist/skilletor.js", "hook", "session-start", "claude-code"],
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}/bootstrap/getty-bun.cmd\" run dist/skilletor.js hook session-start claude-code; exit $LASTEXITCODE",
             "timeout": 600
           }
         ]
@@ -18,8 +17,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/bootstrap/getty-bun.sh", "run", "dist/skilletor.js", "hook", "user-prompt-submit", "claude-code"],
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}/bootstrap/getty-bun.cmd\" run dist/skilletor.js hook user-prompt-submit claude-code; exit $LASTEXITCODE",
             "timeout": 600
           }
         ]
@@ -30,8 +28,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "sh",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/bootstrap/getty-bun.sh", "run", "dist/skilletor.js", "hook", "cwd-changed", "claude-code"],
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}/bootstrap/getty-bun.cmd\" run dist/skilletor.js hook cwd-changed claude-code; exit $LASTEXITCODE",
             "timeout": 600
           }
         ]
@@ -44,8 +41,7 @@
           {
             "type": "command",
             "if": "Bash(cd *)",
-            "command": "sh",
-            "args": ["${CLAUDE_PLUGIN_ROOT}/bootstrap/getty-bun.sh", "run", "dist/skilletor.js", "hook", "post-tool-use", "claude-code"],
+            "command": ". \"${CLAUDE_PLUGIN_ROOT}/bootstrap/getty-bun.cmd\" run dist/skilletor.js hook post-tool-use claude-code; exit $LASTEXITCODE",
             "timeout": 600
           }
         ]
