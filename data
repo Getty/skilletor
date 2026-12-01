@@ -1,0 +1,15 @@
+---
+class: standard
+created: 2026-12-01T07:40:32Z
+id: 294
+priority: low
+status: backlog
+tags:
+- hooks
+- codex
+title: displaySafe leaves lone UTF-16 surrogates; the Codex codec then drops the whole
+  hook answer
+updated: 2026-12-01T07:40:32Z
+---
+
+Found in k280. src: displaySafe keeps lone surrogates. The Codex codec of the agent-bun-runtime SDK 0.2.0 rejects an effect list holding one, and with onFailure silent the whole answer (rules context included) is dropped with one stderr line. Either make displaySafe replace lone surrogates or wait for a provider policy (requested in the 2026-12-01 report).
