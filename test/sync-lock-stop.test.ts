@@ -155,7 +155,7 @@ test("k251: a SessionStart cancelled as Claude Code cancels it releases the lock
   // group – leaves no lock and prints no hook output: the session no longer waits for one.
   const m = machine();
   try {
-    const input = JSON.stringify({ session_id: "k251", cwd: m.cwd, source: "startup" });
+    const input = JSON.stringify({ hook_event_name: "SessionStart", session_id: "k251", cwd: m.cwd, source: "startup" });
     const run = await holder(m, ["hook", "session-start"], input);
     process.kill(-run.child.pid!, "SIGTERM");
     const [code, signal] = await ended(run);

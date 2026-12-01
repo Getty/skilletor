@@ -9,6 +9,6 @@
       "stdin": { "hook_event_name": "SessionStart", "source": "startup" }
     },
     { "id": "background", "op": "cli", "argv": ["hook", "__sync-background"], "env": { "SKILLETOR_PROJECT_DIR": "${PROJECT}" } },
-    { "id": "prompt", "op": "cli", "argv": ["hook", "user-prompt-submit"], "env": { "CLAUDE_PROJECT_DIR": "${PROJECT}" }, "stdin": {} }
+    { "id": "prompt", "op": "cli", "argv": ["hook", "user-prompt-submit"], "env": { "CLAUDE_PROJECT_DIR": "${PROJECT}" }, "stdin": { "hook_event_name": "UserPromptSubmit" } }
   ]
 }

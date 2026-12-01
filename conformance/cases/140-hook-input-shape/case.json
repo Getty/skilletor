@@ -1,12 +1,14 @@
 {
-  "description": "Hook stdin that is null, a scalar or an array counts as no input; cwd is used only when it is a nonempty string. Every malformed shape stays silent and exits 0.",
+  "description": "Claude Code's hook input is read by the SDK codec (k280, @getty/agent-bun-runtime): a stdin that is null, a scalar or an array, no stdin at all, another event's payload, and a cwd that is no string are its silent failure – exit 0, nothing on stdout, one `agent-bun-runtime: HOOK_INPUT_INVALID:` line on stderr, the hook not run; an empty cwd is no cwd, quietly. Every run exits 0.",
   "steps": [
     { "id": "null", "op": "cli", "argv": ["hook", "session-start"], "stdin": null },
     { "id": "scalar", "op": "cli", "argv": ["hook", "session-start"], "stdin": 42 },
     { "id": "array", "op": "cli", "argv": ["hook", "session-start"], "stdin": [] },
-    { "id": "cwd-number", "op": "cli", "argv": ["hook", "session-start"], "stdin": { "cwd": 42 } },
-    { "id": "cwd-object", "op": "cli", "argv": ["hook", "session-start"], "stdin": { "cwd": {} } },
-    { "id": "cwd-array", "op": "cli", "argv": ["hook", "session-start"], "stdin": { "cwd": [] } },
-    { "id": "cwd-empty", "op": "cli", "argv": ["hook", "session-start"], "stdin": { "cwd": "" } }
+    { "id": "cwd-number", "op": "cli", "argv": ["hook", "session-start"], "stdin": { "hook_event_name": "SessionStart", "cwd": 42 } },
+    { "id": "cwd-object", "op": "cli", "argv": ["hook", "session-start"], "stdin": { "hook_event_name": "SessionStart", "cwd": {} } },
+    { "id": "cwd-array", "op": "cli", "argv": ["hook", "session-start"], "stdin": { "hook_event_name": "SessionStart", "cwd": [] } },
+    { "id": "cwd-empty", "op": "cli", "argv": ["hook", "session-start"], "stdin": { "hook_event_name": "SessionStart", "cwd": "" } },
+    { "id": "empty", "op": "cli", "argv": ["hook", "session-start"] },
+    { "id": "other-event", "op": "cli", "argv": ["hook", "session-start"], "stdin": { "hook_event_name": "UserPromptSubmit" } }
   ]
 }

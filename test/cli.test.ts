@@ -663,7 +663,12 @@ test("an option the command does not accept: exit 2, named, nothing touched", ()
   }
 });
 
-test("hook input accepts only a JSON object with a nonempty string cwd and always exits 0", () => {
+// k280: Claude Code's and Codex's payload is read by the SDK codec. Asserts: a stdin that is no
+// JSON object, or an object whose `cwd` is no string, is the SDK's silent failure – exit 0,
+// nothing on stdout, one `agent-bun-runtime: HOOK_INPUT_INVALID:` line on stderr (before k280
+// such input was ignored and the hook ran without it); an empty `cwd` is still no cwd, quietly.
+// Host `hermes`, on skilletor's own input, still ignores every one of them and writes no stderr.
+test("hook input is a JSON object whose cwd is a string, and a hook always exits 0", () => {
   const home = join(tmp.dir, "hook-input-home");
   mkdirSync(join(home, ".claude"), { recursive: true });
   const env = claudeOnlyEnv(home);
@@ -673,15 +678,21 @@ test("hook input accepts only a JSON object with a nonempty string cwd and alway
     ["null", "null"],
     ["scalar", "42"],
     ["array", "[]"],
-    ["number cwd", JSON.stringify({ cwd: 42 })],
-    ["object cwd", JSON.stringify({ cwd: {} })],
-    ["array cwd", JSON.stringify({ cwd: [] })],
-    ["empty cwd", JSON.stringify({ cwd: "" })],
+    ["number cwd", JSON.stringify({ hook_event_name: "SessionStart", cwd: 42 })],
+    ["object cwd", JSON.stringify({ hook_event_name: "SessionStart", cwd: {} })],
+    ["array cwd", JSON.stringify({ hook_event_name: "SessionStart", cwd: [] })],
   ];
   for (const [label, input] of cases) {
-    const r = runCli(["hook", "session-start"], env, input);
-    assert.deepEqual([r.status, r.stdout, r.stderr], [0, "", ""], label);
+    for (const host of [[], ["claude-code"], ["codex"]]) {
+      const r = runCli(["hook", "session-start", ...host], env, input);
+      assert.deepEqual([r.status, r.stdout], [0, ""], label);
+      assert.match(r.stderr, /^agent-bun-runtime: HOOK_INPUT_INVALID: [^\n]+\n$/, label);
+    }
+    const hermes = runCli(["hook", "user-prompt-submit", "hermes"], env, input);
+    assert.deepEqual([hermes.status, hermes.stdout, hermes.stderr], [0, "", ""], label);
   }
+  const empty = runCli(["hook", "session-start"], env, JSON.stringify({ hook_event_name: "SessionStart", cwd: "" }));
+  assert.deepEqual([empty.status, empty.stdout, empty.stderr], [0, "", ""]);
 });
 
 test("every documented option still works for its command", () => {
@@ -702,12 +713,13 @@ test("every documented option still works for its command", () => {
   }
   // The internal hook flag stays accepted, and the hook still exits 0 on anything. Its input
   // names no cwd, so the project is the spawn's cwd: ~, as for the commands above.
-  const hook = runCli(["hook", "session-start", "--harness", "codex", "--whatever"], h.env, "{}", h.home);
-  assert.equal(hook.status, 0);
-  const positional = runCli(["hook", "session-start", "codex", "--whatever"], h.env, "{}", h.home);
-  assert.equal(positional.status, 0);
+  const start = JSON.stringify({ hook_event_name: "SessionStart" });
+  const hook = runCli(["hook", "session-start", "--harness", "codex", "--whatever"], h.env, start, h.home);
+  assert.deepEqual([hook.status, hook.stderr], [0, ""]);
+  const positional = runCli(["hook", "session-start", "codex", "--whatever"], h.env, start, h.home);
+  assert.deepEqual([positional.status, positional.stderr], [0, ""]);
   // k164: a --scope no command takes is the commands' exit 2, never the hook's.
-  const scoped = runCli(["hook", "session-start", "--scope", "bogus"], h.env, "{}", h.home);
+  const scoped = runCli(["hook", "session-start", "--scope", "bogus"], h.env, start, h.home);
   assert.deepEqual([scoped.status, scoped.stderr], [0, ""]);
 });
 
@@ -940,12 +952,12 @@ test("k164: a hook run from a removed cwd exits 0 and still syncs", { skip: noRe
   assert.match(JSON.parse(first.stdout).systemMessage, /^skilletor: 1 item\(s\) updated/);
   assert.equal(readFileSync(join(home, ".claude", "skills", "house", "SKILL.md"), "utf8"), "HOUSE\n");
 
-  for (const [n, event] of [[2, "session-start"], [3, "user-prompt-submit"]] as const) {
-    const r = runCliFromRemovedCwd(gone(n), ["hook", event], { ...env, CLAUDE_PROJECT_DIR: gone(n) }, JSON.stringify({ cwd: gone(n) }));
+  for (const [n, event, name] of [[2, "session-start", "SessionStart"], [3, "user-prompt-submit", "UserPromptSubmit"]] as const) {
+    const r = runCliFromRemovedCwd(gone(n), ["hook", event], { ...env, CLAUDE_PROJECT_DIR: gone(n) }, JSON.stringify({ hook_event_name: name, cwd: gone(n) }));
     assert.deepEqual([r.status, r.stderr, r.stdout], [0, "", ""], event);
   }
 
-  const lost = runCliFromRemovedCwd(gone(4), ["hook", "session-start"], env, "{}");
+  const lost = runCliFromRemovedCwd(gone(4), ["hook", "session-start"], env, JSON.stringify({ hook_event_name: "SessionStart" }));
   assert.deepEqual([lost.status, lost.stderr], [0, ""], lost.stderr);
   assert.equal(lost.stdout.split("\n").length, 2, lost.stdout);
   const out = JSON.parse(lost.stdout);
@@ -962,9 +974,9 @@ test("k164: a hook whose setup throws exits 0 with one warning line", () => {
     'import os from "node:os";',
     'os.homedir = () => { throw new Error("no home directory (test fault)"); };', // src/cli.ts calls os.homedir()
   ].join("\n"));
-  for (const event of ["session-start", "user-prompt-submit"]) {
+  for (const [event, name] of [["session-start", "SessionStart"], ["user-prompt-submit", "UserPromptSubmit"]] as const) {
     const r = spawnSync(process.execPath, ["--preload", preload, bundle, "hook", event], {
-      encoding: "utf8", env: process.env, input: "{}", cwd: noProject,
+      encoding: "utf8", env: process.env, input: JSON.stringify({ hook_event_name: name }), cwd: noProject,
     });
     assert.deepEqual([r.status, r.stderr], [0, ""], `${event}: ${r.stderr}`);
     assert.equal(r.stdout, JSON.stringify({ systemMessage: "skilletor: no home directory (test fault)" }) + "\n", event);
@@ -983,7 +995,7 @@ test("k164: a hook with its project known runs no git rev-parse", { skip: proces
   writeFileSync(join(home, ".claude", "skilletor.json"), JSON.stringify({ checkInterval: 0 }));
   writeFileSync(join(bin, "git"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\nexit 1\n`, { mode: 0o755 });
   const env = claudeOnlyEnv(home, { CLAUDE_PROJECT_DIR: noProject, PATH: `${bin}${delimiter}${process.env.PATH ?? ""}` });
-  const r = runCli(["hook", "user-prompt-submit"], env, JSON.stringify({ cwd: noProject }));
+  const r = runCli(["hook", "user-prompt-submit"], env, JSON.stringify({ hook_event_name: "UserPromptSubmit", cwd: noProject }));
   assert.deepEqual([r.status, r.stderr, r.stdout], [0, "", ""]);
   assert.equal(existsSync(log) ? readFileSync(log, "utf8") : "", "");
 });

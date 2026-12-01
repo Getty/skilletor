@@ -1,5 +1,5 @@
 {
-  "description": "The SessionStart hook through the CLI (spec §8): a project config's new skill is synced, the one JSON line – the count, the .gitignore block to commit (k62) – and the context with the activation hint under SessionStart; the same SessionStart again is silent, and so is the prompt after it (checked, not due: no background sync); malformed stdin counts as no input and the project is then the cwd's – nothing changed, silent. Every run exits 0.",
+  "description": "The SessionStart hook through the CLI (spec §8): a project config's new skill is synced, the one JSON line – the count, the .gitignore block to commit (k62) – and the context with the activation hint under SessionStart; the same SessionStart again is silent, and so is the prompt after it (checked, not due: no background sync); malformed stdin is the SDK's silent failure (k280): nothing on stdout, one `agent-bun-runtime: HOOK_INPUT_INVALID:` line on stderr, the hook not run. Every run exits 0.",
   "git": {
     "shared": { "url": "https://conformance.invalid/shared.git", "commits": [{ "tree": "sources/shared" }] }
   },
