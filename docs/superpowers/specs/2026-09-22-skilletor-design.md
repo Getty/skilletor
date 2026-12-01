@@ -1387,7 +1387,7 @@ resolves – not the directory of each command it runs.
 ```
 .claude-plugin/plugin.json      hooks/hooks.json
 bin/skilletor                   # sh wrapper → bootstrap/getty-bun.sh run dist/skilletor.js "$@"; follows its own symlinks (k281)
-bootstrap/getty-bun.{sh,ps1}    # getty-bun starters: copies of skills/getty-bun-install/bootstrap (k281)
+bootstrap/getty-bun.{sh,ps1,cmd} # getty-bun starters: copies of skills/getty-bun-install/bootstrap (k281)
 install.sh                      # setup from a plain shell: plugin + a stable `skilletor` on PATH (k141, k281)
 dist/skilletor.js               # bun build --target=bun bundle incl. Nunjucks, committed (k279)
 skills/skilletor/SKILL.md
@@ -1415,11 +1415,11 @@ test/
 ```
 
 Boundaries: `sources/*` knows nothing about templating, `render` nothing about the
-target filesystem, `apply` nothing about sources. TypeScript, the only runtime
-dependency is Nunjucks (bundled). The runtime is Bun, the version pinned in `package.json`
-(`gettyBun`, contract of agent-bun-runtime v0.1.0), installed per user by the getty-bun
-starter on first use; user requirements: `git` and a POSIX `sh` (Windows: PowerShell, for the
-Codex hooks and the Hermes adapter only). Node, the Perl port (CPAN `Skilletor`, retired at
+target filesystem, `apply` nothing about sources. TypeScript; `dist/` bundles Nunjucks and
+the hook SDK `@getty/agent-bun-runtime` (k280), and needs no package at run time. The runtime is Bun, the version pinned in `package.json`
+(`gettyBun`, contract of agent-bun-runtime v0.2.0), installed per user by the getty-bun
+starter on first use; user requirements: `git` and a POSIX `sh` (Windows: PowerShell, or Git Bash for
+Claude Code's hooks). Node, the Perl port (CPAN `Skilletor`, retired at
 0.009000) and the release binaries are gone (hub task agent-developer k5). Its own repo
 `Getty/skilletor`, an entry in `Getty/marketplace`; develop locally with
 `claude --plugin-dir .`.
@@ -1440,18 +1440,30 @@ the clone it runs from — and symlinks its `bin/skilletor`. A rerun updates the
 the clone (`--ff-only`). It replaces only its own script or a symlink in the bin dir, never
 uses `sudo`, and runs every command on `/dev/null`. Windows is refused.
 
-**Start** (k281): every hook runs the getty-bun starter itself – Claude Code in exec form
-(`sh ${CLAUDE_PLUGIN_ROOT}/bootstrap/getty-bun.sh run dist/skilletor.js hook <event>
-claude-code`), Codex as a string plus `commandWindows` (`powershell.exe … -File
-bootstrap\getty-bun.ps1 run …`), timeout 600 s for the first start's download under the
-starter's lock. The host is a positional word (`claude-code`, `codex`, `hermes`; missing:
-`claude-code`), because entry arguments never begin with `-` (the contract's rule for the
-PowerShell starter); `--harness` stays accepted as a deprecated spelling. `bin/skilletor` is
+**Start** (k281, k290): every hook runs the getty-bun starter itself – Claude Code in shell
+form on the polyglot (`. "${CLAUDE_PLUGIN_ROOT}/bootstrap/getty-bun.cmd" run
+dist/skilletor.js hook <event> claude-code; exit $LASTEXITCODE`, one line for sh, Git Bash
+and PowerShell; under dash it re-runs once under bash and needs `bash`, `xargs` and `/proc`),
+Codex as a string plus `commandWindows` (`powershell.exe … -File bootstrap\getty-bun.ps1 run
+…`), timeout 600 s for the first start's download under the starter's lock. The host is a
+positional word (`claude-code`, `codex`, `hermes`; missing: `claude-code`): the contract
+forbade entry arguments beginning with `-` until agent-bun-runtime 0.2.0, and a plain word
+means the same to every hook shell; `--harness` stays accepted as a deprecated spelling.
+
+**Hook I/O** (k280): Claude Code's and Codex's events go through `main()` of
+`@getty/agent-bun-runtime` with the host's codec, `onFailure: "silent"` and an input bound
+of 16 MiB; the handler returns effects (`notify-user`, `add-context`, `no-decision`). A
+stdin that is not the host's payload (empty, not JSON, no `hook_event_name`, another
+event's payload, above the bound) runs no hook: exit 0, nothing on stdout, one
+`agent-bun-runtime: HOOK_INPUT_INVALID:` line on stderr. Hermes, `__sync-background`, an
+event no host has and `cwd-changed codex` keep skilletor's own I/O (stdin read to its end,
+malformed input ignored). `bin/skilletor` is
 the CLI on POSIX and passes flags through. The Hermes adapter runs the starter (or
 `$SKILLETOR_BIN`, else `skilletor` on `PATH`) and once per session `ensure` in the background
 with a 600 s limit. Offline without an installed Bun the starter exits 1 with a `getty-bun:`
-line before skilletor runs; the hooks' exit-0 rule holds from skilletor on. Claude Code on
-Windows (a `.cmd` starter) and macOS (a darwin target) wait for agent-bun-runtime.
+line before skilletor runs; the hooks' exit-0 rule holds from skilletor on. The starters of
+agent-bun-runtime v0.2.0 carry the macOS targets; no Mac and no Claude Code on Windows has
+run them with skilletor yet.
 
 **Build and checks** (k279, k282): `bun build --target=bun` from the checkout root
 (`scripts/bundle.mjs`, no checkout path in the bundle); `check-dist` rebuilds with the pinned
@@ -1713,11 +1725,12 @@ once per target and names the targets in the scope header when they are not just
   no version) points at `./skills/` and
   `./hooks/codex-hooks.json`. Codex has the same `SessionStart`/`UserPromptSubmit` events and
   hook JSON shape and sets `CLAUDE_PLUGIN_ROOT` for plugin hook commands; the Codex file
-  differs from `./hooks/hooks.json` only by the host word `codex` (and `commandWindows`) on each command,
-  `"additionalContextLimit": 0` on `SessionStart` (§14.8), a Codex-only key, the missing
-  `CwdChanged`, an event Codex does not have, the missing `PostToolUse` – Codex's Bash `cd` never
-  moves the hook `cwd` (§8) – and 30 s instead of 10 s for
-  `UserPromptSubmit`, which under Codex syncs a checkout the session moved into, awaited (§8).
+  differs from `./hooks/hooks.json` by its starter (`sh getty-bun.sh`, plus `commandWindows` on
+  `getty-bun.ps1`, where Claude Code dot-sources the `.cmd` polyglot) and the host word `codex`
+  on each command, `"additionalContextLimit": 0` on `SessionStart` (§14.8), a Codex-only key,
+  the missing `CwdChanged`, an event Codex does not have, and the missing `PostToolUse` –
+  Codex's Bash `cd` never moves the hook `cwd` (§8). Its `UserPromptSubmit` syncs a checkout
+  the session moved into, awaited (§8).
 - Codex does not set `CLAUDE_PROJECT_DIR`. The hook then takes the git top level of the
   hook input's `cwd` (else `cwd` itself) as the project root, so a session started in a
   subdirectory still finds `<repo>/.claude/skilletor.json`.

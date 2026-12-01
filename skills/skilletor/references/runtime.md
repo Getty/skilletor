@@ -2,13 +2,21 @@
 
 ## How skilletor starts
 
-Every hook and every CLI call runs the plugin's starter with the bundle:
-`sh <plugin root>/bootstrap/getty-bun.sh run dist/skilletor.js <args>` (`bin/skilletor` and
-`install.sh`'s command do exactly this). `<plugin root>` is two directories above the
+Every hook and every CLI call runs the bundle through a starter in `<plugin root>/bootstrap/`:
+
+| Caller | Line |
+|---|---|
+| the CLI (`bin/skilletor`, `install.sh`'s command), Codex hooks, Hermes | `sh <plugin root>/bootstrap/getty-bun.sh run dist/skilletor.js <args>` |
+| Codex hooks (`commandWindows`) and Hermes on Windows | `powershell.exe … -File "<plugin root>\bootstrap\getty-bun.ps1" run dist/skilletor.js <args>` |
+| Claude Code hooks, every platform | `. "${CLAUDE_PLUGIN_ROOT}/bootstrap/getty-bun.cmd" run dist/skilletor.js hook <event> claude-code; exit $LASTEXITCODE` |
+
+`getty-bun.cmd` holds no pin: dot-sourced by a POSIX shell it hands the call to the
+`getty-bun.sh` beside it (under Git Bash that one forwards to the `.ps1`); PowerShell runs it
+through `cmd.exe`, which starts `getty-bun.ps1`. `<plugin root>` is two directories above the
 skill's base directory (the one holding its `SKILL.md`, shown when the skill loads):
 `…/skilletor/<version>/skills/skilletor` → `…/skilletor/<version>`. The starter installs
 the Bun version pinned in it into `<GETTY_HOME>/runtimes/bun/<version>/<target>/` (`GETTY_HOME` defaults to `~/.getty`), one
-slot shared by every plugin pinned to that version. Node, Perl and any Bun on `PATH` play no
+slot shared by every plugin pinned to that version. Node and any Bun on `PATH` play no
 part.
 
 - The first hook after an install or update downloads Bun: a slow first session start is
@@ -18,11 +26,14 @@ part.
   deprecated spelling, still accepted. An update that changes the hook lines needs Codex
   users to trust them again in `/hooks` — until then Codex runs no skilletor hook.
 
-| Platform | Works | Not supported |
+| Platform | Supported | Limits |
 |---|---|---|
-| Linux, WSL | Claude Code, Codex, Hermes, the CLI | — |
-| Windows | Codex hooks (`commandWindows`: the `.ps1` starter); Hermes hooks from a checkout | Claude Code; `install.sh`; the CLI with options (`--project`, `--json`, …) through `getty-bun.ps1` — they are not passed safely |
-| macOS, Alpine (musl), Windows on ARM | — | everything: `getty-bun: unsupported target …` |
+| Linux (glibc; x64, arm64), WSL | Claude Code, Codex, Hermes, the CLI | Claude Code hooks where `/bin/sh` is dash (Debian, Ubuntu) also need `bash`, `xargs` and `/proc`: see "got no arguments" below |
+| macOS 13 or later (Intel, Apple silicon) | the same lines as Linux; the starters carry its targets | an install needs `perl`: see "`<tool>` not found on PATH" below |
+| Windows (x64) | Claude Code hooks (PowerShell or Git Bash as the hook shell); Codex hooks; Hermes hooks from a checkout; the CLI through `getty-bun.ps1` (below) | no `skilletor` command (`bin/skilletor`, `install.sh` are `sh`); Claude Code hooks there not yet verified under Claude Code itself |
+| Alpine (musl), Windows on ARM | — | everything: `getty-bun: unsupported target …` |
+
+No host has run these lines yet; report any `getty-bun: ` or `agent-bun-runtime: ` line verbatim.
 
 ## A line starting `getty-bun: `
 
@@ -40,7 +51,8 @@ Windows: `powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Byp
 **The CLI on native Windows:** `bin/skilletor` is `sh`; call the `.ps1` starter instead —
 `powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File
 "<plugin root>\bootstrap\getty-bun.ps1" run dist/skilletor.js sync` (`status`, `check` the
-same way). No options: an argument beginning with `-` is not passed safely.
+same way). Options pass (`--scope project`, `--json`) — not yet run by skilletor's own tests;
+never a lone `-` or an argument beginning `-:`, which PowerShell's `-File` can reject.
 
 | `state` | Meaning | Next step |
 |---|---|---|
@@ -52,6 +64,11 @@ Exit 1 instead of JSON: read its `getty-bun: ` line — `GETTY_HOME` or `HOME` n
 `GETTY_BUN_LOCK_WAIT` not a whole number of seconds, under Git Bash/MSYS/Cygwin no `cygpath`,
 no `getty-bun.ps1` beside the `.sh` or no PowerShell, or an unsupported target (table above).
 
+- **`getty-bun.cmd got no arguments …`** (every Claude Code hook, exit 1) — `/bin/sh` is
+  dash, which passes no arguments to a dot-sourced file; the starter then re-runs the hook
+  line under `bash`; this line means it could not, for lack of `bash`, `xargs` or a mounted
+  `/proc` (minimal containers). Install `bash` (and `xargs`: findutils); change no hook line.
+
 - **`download of … failed (<curl|wget> exit N)`** — offline, proxy, GitHub blocked (curl
   exit 6: host not resolved, typical behind a proxy that is not set). See "Proxy, mirror,
   air-gapped" below.
@@ -60,7 +77,8 @@ no `getty-bun.ps1` beside the `.sh` or no PowerShell, or an unsupported target (
 - **`checksum mismatch`, `version mismatch`** — a proxy or mirror serves another file. Fix
   the source, never the pin.
 - **`<tool> not found on PATH`** — installing needs `curl` or `wget`, `unzip`, `sha256sum` or
-  `shasum`, `flock` and `mktemp`; running a ready slot needs none.
+  `shasum`, `mktemp` and `flock` (macOS: `perl` in place of `flock`, so `perl`, `unzip`,
+  `shasum`, `mktemp`, `curl` or `wget`); running a ready slot needs none.
 - **Windows, PowerShell refuses the script** — the hook line already passes
   `-ExecutionPolicy Bypass`; a policy set by Group Policy overrides it, and AppLocker, WDAC
   or antivirus can block it too. Report the error text; change no policy or security
@@ -68,6 +86,19 @@ no `getty-bun.ps1` beside the `.sh` or no PowerShell, or an unsupported target (
 - **Works by hand, not in the host** — compare `GETTY_HOME` and `HOME` (Windows:
   `%USERPROFILE%`) of your shell and the host. Codex hides a failed start hook's stderr:
   run its hook line by hand to see the line.
+
+## A line starting `agent-bun-runtime: `
+
+`agent-bun-runtime: HOOK_INPUT_INVALID: …` on stderr, exit 0, nothing on stdout: a Claude
+Code or Codex hook got a stdin that is not that host's payload for the event in the hook
+line (empty, not JSON, no `hook_event_name`, another event's, above 16 MiB), and **the hook
+did not run** — no sync, no report. Driving a hook by hand: pipe the host's JSON with
+`hook_event_name` (`SessionStart`, `UserPromptSubmit`, `PostToolUse`, `CwdChanged`) and
+`cwd`. From a host: report the line verbatim.
+
+Any other code, also exit 0 — `HANDLER_FAILED`, `HOOK_EFFECT_INVALID`,
+`HOOK_EFFECT_UNSUPPORTED`, `OUTPUT_FAILED`, `INTERNAL_ERROR`: the hook may already have run
+(with `OUTPUT_FAILED` it did, and its answer was lost) — report the line verbatim.
 
 ## Proxy, mirror, air-gapped
 

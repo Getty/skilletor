@@ -12,10 +12,15 @@ Revision history for skilletor and Skilletor, its Perl distribution
     plugin (commandWindows through getty-bun.ps1) and Hermes from a
     checkout. Claude Code hooks start through bootstrap/getty-bun.cmd, one
     line for sh, Git Bash and PowerShell, so they can start on Windows; with
-    dash as /bin/sh (Debian, Ubuntu) they need bash, xargs and /proc. The
-    v0.2.0 starters carry the darwin targets, but skilletor has not been
-    run on macOS, nor on Windows under Claude Code. The release waits for
-    those runs.
+    dash as /bin/sh (Debian, Ubuntu) they need bash, xargs and /proc.
+    macOS 13 or later (Intel, Apple silicon): the v0.2.0 starters carry the
+    darwin targets and the suite ran green once in CI on an arm64 runner;
+    no Mac user, no real host on macOS and no Claude Code on Windows has
+    run skilletor yet. Alpine (musl) and Windows on ARM are not supported.
+  - Windows: a command through getty-bun.ps1 takes options such as
+    `--scope project`, `--json` and `--name=value` (agent-bun-runtime
+    0.2.0), never a lone `-`. Skilletor's own tests do not run an option
+    through the .ps1 yet.
   - Starters: from agent-bun-runtime v0.2.0 (darwin targets, a .cmd
     polyglot). Bun gets no transpiler cache in the user's cache dir, the
     background sync included.

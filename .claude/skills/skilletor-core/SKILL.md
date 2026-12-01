@@ -17,7 +17,7 @@ read it instead of re-deriving the config format.
 ## Module boundaries (spec §10) — keep them
 
 ```
-cli.ts        arguments, dispatch                     commands.ts  add/install/… edit config, then sync
+cli.ts        arguments, dispatch, hook I/O (SDK)     commands.ts  add/install/… edit config, then sync
 config.ts     load/merge/validate + edit operations   spec.ts      shorthand → {git|url|local} + a GitHub link's ref, path
 probe.ts      real probe for `add` (ls-remote, HEAD)  sources/*    resolve(), check() per backend
 catalog.ts    scan a source dir → items (plugin.json) bundles.ts   bundle files, `*` name patterns
@@ -109,8 +109,12 @@ claudesettings.ts  plan the project settings.json plugin requirement (§6.8); en
   `skilletor trust <name>`; a changed URL lapses trust.
 - **Security:** item names, tar entries, includes and a source's `path` cannot escape
   source or target root; symlinks in sources are rejected; `url` sources are HTTPS-only.
-- **A hook never disturbs the session:** every path in `hooks.ts` catches, exits
-  0, and surfaces problems as one warning line. Offline → cache + warning.
+- **A hook never disturbs the session:** every path in `hooks.ts` catches and surfaces
+  problems as one warning line, exit 0. Offline → cache + warning. `claude-code`/`codex` I/O
+  is `main()` of `@getty/agent-bun-runtime` (`runHostHook`, `cli.ts`; `hookEffects`,
+  `HOST_EVENTS` in `hooks.ts`): a stdin that is not the host's payload for the line's event
+  runs no hook — exit 0, empty stdout, one `agent-bun-runtime: HOOK_INPUT_INVALID: …` stderr
+  line. Hermes, `__sync-background`, unknown events, `cwd-changed codex`: skilletor's own I/O.
 - **Config default vs. fallback:** `checkInterval` defaults to 1800 s in
   `config.ts`; the `DEFAULT_INTERVAL` in `hooks.ts` is only the fallback when the
   config cannot be loaded. `<= 0` disables the in-session check.
@@ -128,12 +132,13 @@ when adding item types, harnesses or changing the report.
 
 - **Runtime is Bun, pinned** in `package.json` `gettyBun.bunVersion`; no Node, no npm.
   `bun run test` is the check that counts; mocking builtins: `skilletor-rules.md` Hazards.
-- **Startup goes through the getty-bun starter.** Hooks run `sh bootstrap/getty-bun.sh run
-  dist/skilletor.js hook <event> <host>` (host positional: `claude-code`, `codex`, `hermes`;
-  `--harness` is the deprecated spelling); `bin/skilletor` is a sh wrapper doing the same for
-  the CLI. The starter installs the pinned Bun on first use and exits 1 (one `getty-bun:` line)
-  when it cannot — "a hook exits 0" holds only once skilletor runs.
-- Runtime dependency is Nunjucks alone. Adding another is a design decision.
+- **Startup goes through the getty-bun starters** (`bootstrap/getty-bun.{sh,ps1,cmd}`). The
+  lines: `hooks/hooks.json` (Claude Code dot-sources the `.cmd` polyglot — one line for sh,
+  Git Bash and PowerShell), `hooks/codex-hooks.json` and the Hermes adapter (`.sh`, on Windows
+  `.ps1`), each ending `hook <event> <host>` (host positional; `--harness` is the deprecated
+  spelling); `bin/skilletor` wraps the `.sh`. Their exit 1 before skilletor runs: `skilletor-rules.md` Hazards.
+- `dist/` bundles two packages: Nunjucks (`dependencies`) and the hook SDK
+  `@getty/agent-bun-runtime` (devDependency, pinned exactly). Adding another is a design decision.
 - Public artifacts (code, comments, docs, README, this skill) are English.
 
 ## Verify — every code change
@@ -152,10 +157,11 @@ bun run build && bun run check-dist   # dist/skilletor.js is committed; check-di
 - Test git fixtures use `git init -b main` (the default branch name is not
   portable). Path comparisons go through `realpathSync` (macOS `/var` →
   `/private/var`). Several tests create symlinks. CI: SimpiCI runs `.cicd/` (suite,
-  `check-starters`; image `oven/bun:<pin>`) on every push; `ci.yml` (pushed from the
-  maintainer's side): Ubuntu and Windows required (Windows runs the Codex hook lines and the
-  Hermes adapter through `getty-bun.ps1` in `test/windows-starter.test.ts`; Claude Code's
-  hook lines and the sh tests skip), macOS advisory until a darwin target exists. A spawned CLI's env comes from `homeEnv()` (`test/helpers/harness.ts`): on Windows the home is
+  `check-starters`; image `oven/bun:<pin>`) on every push; `.github/workflows/ci.yml`
+  (pushed from the maintainer's side) runs Ubuntu, Windows and macOS; its matrix says which
+  legs are required (`advisory: true` → `continue-on-error`, may be red). On Windows `test/windows-starter.test.ts` runs the Codex `commandWindows`
+  lines, the Hermes adapter and Claude Code's hook lines (PowerShell, Git Bash) against a ready
+  slot; the sh tests (`test/launcher.test.ts`) skip there. A spawned CLI's env comes from `homeEnv()` (`test/helpers/harness.ts`): on Windows the home is
   `USERPROFILE`, and `LOCALAPPDATA` holds Hermes' default home — `HOME` alone leaks.
 - **A CLI run from the checkout acts on the real `~/.claude/`, `~/.agents/`, Codex
   home, `~/.getty` and this repo's real `.claude/skilletor.json`.** Before a hand test, a hook
@@ -170,10 +176,3 @@ takes the plugin version from the commit; a tag `vX.Y.Z` matches the three; `REA
 CLI reference and must match `src/cli.ts` usage text. Steps and the marketplace
 entry: `docs/release.md`. Tagging, pushing and marketplace edits are the
 maintainer's, on explicit go-ahead only.
-
-## Hazards of this repo
-
-- **Agent files take `tools:`, not `allowed-tools`.** Claude Code ignores unknown agent fields
-  silently, so a misnamed key hands an auditor write access.
-- **Eval runs are billed** — `claude plugin eval` spawns full sessions. Start one only when the
-  ticket or the user asks.

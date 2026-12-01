@@ -29,10 +29,11 @@ code goes back to the worker as a note on its card, not as your own fix. **Never
    with the pinned Bun — all clean; a `check-dist` failure means `dist/` was not rebuilt
    after a `src/` change (or the Bun is not the pin).
 3. Bun pin and starters: `package.json` `gettyBun.bunVersion` equals `.claude/skilletor.json`
-   `vars.bun_version` and the `.cicd/` image tag; `cmp bootstrap/getty-bun.sh
-   skills/getty-bun-install/bootstrap/getty-bun.sh` (and `.ps1`) are equal; the SimpiCI
+   `vars.bun_version` and the `.cicd/` image tag; `bootstrap/getty-bun.sh`, `.ps1` and `.cmd`
+   each `cmp` equal to the same file in `skills/getty-bun-install/bootstrap/`; the SimpiCI
    `check-starters` job is green for the release commit (it writes `.claude/`, never run it
-   in this checkout).
+   in this checkout). `@getty/agent-bun-runtime` in `package.json` `devDependencies` is an
+   exact version (no range) and the one `bun.lock` holds.
 4. CLI reference: the command table in `README.md` and in
    `skills/skilletor/SKILL.md` lists exactly the commands and flags in
    `src/cli.ts`'s usage text.
