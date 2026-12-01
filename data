@@ -1,0 +1,17 @@
+{"action":"edit","agent":"skilletor-worker","detail":"in-progress","task_id":291,"ts":"2026-12-01T07:37:29Z"}
+{"action":"handoff","agent":"skilletor-worker","detail":"review","task_id":291,"ts":"2026-12-01T07:37:33Z"}
+{"action":"create","agent":"Torsten Raudssus","detail":"backlog","task_id":293,"ts":"2026-12-01T07:40:28Z"}
+{"action":"create","agent":"Torsten Raudssus","detail":"backlog","task_id":294,"ts":"2026-12-01T07:40:32Z"}
+{"action":"create","agent":"Torsten Raudssus","detail":"backlog","task_id":295,"ts":"2026-12-01T07:40:35Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":245,"ts":"2026-12-01T07:40:39Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"review","task_id":290,"ts":"2026-12-01T07:41:30Z"}
+{"action":"move","agent":"skilletor-release-manager","detail":"done","task_id":290,"ts":"2026-12-01T07:41:33Z"}
+{"action":"edit","agent":"skilletor-release-manager","detail":"done","task_id":290,"ts":"2026-12-01T07:41:39Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"review","task_id":280,"ts":"2026-12-01T07:41:45Z"}
+{"action":"move","agent":"skilletor-release-manager","detail":"done","task_id":280,"ts":"2026-12-01T07:41:49Z"}
+{"action":"edit","agent":"skilletor-release-manager","detail":"done","task_id":280,"ts":"2026-12-01T07:41:53Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"in-progress","task_id":292,"ts":"2026-12-01T07:41:59Z"}
+{"action":"move","agent":"skilletor-release-manager","detail":"done","task_id":292,"ts":"2026-12-01T07:42:03Z"}
+{"action":"edit","agent":"skilletor-release-manager","detail":"done","task_id":292,"ts":"2026-12-01T07:42:07Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"review","task_id":291,"ts":"2026-12-01T07:42:14Z"}
+{"action":"edit","agent":"skilletor-release-manager","detail":"review","task_id":291,"ts":"2026-12-01T07:42:18Z"}
