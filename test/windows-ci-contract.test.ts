@@ -1,6 +1,7 @@
-// The CI contract (k282): every OS leg runs the Bun gates on the pinned Bun; ubuntu-latest and
-// native Windows are required, macOS is advisory (expected red until agent-bun-runtime ships a
-// darwin target, F5), and Linux checks the starters. The workflow is read with Bun.YAML.
+// The CI contract (k282, k291): every OS leg runs the Bun gates on the pinned Bun; ubuntu-latest,
+// macOS (the darwin targets of agent-bun-runtime v0.2.0; macos-latest is arm64) and native Windows
+// are all required, no leg is advisory, and Ubuntu checks the starters. The workflow is read with
+// Bun.YAML.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -26,7 +27,7 @@ const workflow = Bun.YAML.parse(readFileSync(join(repo, ".github", "workflows", 
 const pin = JSON.parse(readFileSync(join(repo, "package.json"), "utf8")).gettyBun.bunVersion;
 const job = workflow.jobs.test;
 
-test("k282: push and pull-request CI requires Linux and native Windows; macOS runs advisory", () => {
+test("k291: push and pull-request CI requires Linux, macOS and native Windows; no leg is advisory", () => {
   assert.deepEqual(Object.keys(workflow.on).sort(), ["pull_request", "push"]);
   assert.deepEqual(workflow.on.push, { branches: ["main"] });
 
@@ -34,10 +35,11 @@ test("k282: push and pull-request CI requires Linux and native Windows; macOS ru
   assert.deepEqual(Object.keys(job.strategy.matrix), ["include"], "no plain os list beside the include legs");
   assert.deepEqual(job.strategy.matrix.include, [
     { os: "ubuntu-latest", advisory: false },
-    { os: "macos-latest", advisory: true },
+    { os: "macos-latest", advisory: false },
     { os: "windows-latest", advisory: false },
   ]);
-  // Only an advisory leg may fail without failing the run, and its name says so.
+  assert.deepEqual(job.strategy.matrix.include.filter((leg) => leg.advisory !== false), [], "every leg is required");
+  // The switch stays: only a leg marked advisory could fail without failing the run, and its name would say so.
   assert.equal(job["continue-on-error"], "${{ matrix.advisory }}");
   assert.equal(job.name, "test (${{ matrix.os }})${{ matrix.advisory && ' advisory, expected red' || '' }}");
   assert.equal(job.strategy["fail-fast"], false);

@@ -1,16 +1,22 @@
 # The TypeScript gates on the pinned Bun (k282): frozen install, typecheck, the suite, the dist
-# bundle against a rebuild, and on Linux the getty-bun starters against a fresh render
-# (scripts/check-starters.mjs, the same check SimpiCI runs from .cicd/).
+# bundle against a rebuild, and on Ubuntu the getty-bun starters against a fresh render
+# (scripts/check-starters.mjs). That check runs on Ubuntu only: the render is
+# platform-independent, and SimpiCI runs it from .cicd/ too.
 #
-# Decision of the main session (hub task agent-developer k5): ubuntu-latest and windows-latest
-# are required. On Windows the Codex hook lines (commandWindows) and the Hermes adapter run
-# through getty-bun.ps1 against a ready slot (test/windows-starter.test.ts); the hook handler
-# itself (runHook, test/hooks.test.ts) runs there as on Linux. Claude Code's hook lines are not
-# run on Windows: hooks/hooks.json starts getty-bun.sh, and test/launcher.test.ts, which runs
-# them, skips on win32 because the sh starter does not run there. Their Windows path waits for
-# agent-bun-runtime's .cmd polyglot (hub decision F2).
-# macos-latest stays in the matrix, advisory (continue-on-error) and expected red, until
-# agent-bun-runtime ships a darwin target (hub decision F5); only an advisory leg's name says so.
+# Decision of the main session (k291, before it hub task agent-developer k5): all three legs are
+# required, none is advisory. The `advisory` matrix key stays as the switch (true: the leg's name
+# says so and continue-on-error lets it be red); test/windows-ci-contract.test.ts pins it false
+# on every leg.
+# windows-latest: test/windows-starter.test.ts runs, against a ready slot, Claude Code's hook
+# lines (hooks/hooks.json) through bootstrap/getty-bun.cmd under PowerShell and under Git Bash
+# (that one skips when no Git for Windows bash.exe is found), and the Codex hook lines
+# (commandWindows, under PowerShell and cmd) and the Hermes adapter through getty-bun.ps1. The
+# hook handler itself (runHook, test/hooks.test.ts) runs there as on Linux. The sh-script tests
+# (install.sh in test/install.test.ts; bin/skilletor and getty-bun.sh in test/launcher.test.ts)
+# skip on win32.
+# macos-latest: runs on the darwin targets of agent-bun-runtime v0.2.0 (hub decision F5) and
+# became required after run 46599223393 on 57b2457 was green. The runner is arm64: no leg runs
+# darwin-x64.
 name: CI
 
 on:
@@ -27,7 +33,7 @@ jobs:
           - os: ubuntu-latest
             advisory: false
           - os: macos-latest
-            advisory: true
+            advisory: false
           - os: windows-latest
             advisory: false
     name: test (${{ matrix.os }})${{ matrix.advisory && ' advisory, expected red' || '' }}
