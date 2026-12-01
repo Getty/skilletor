@@ -1,0 +1,24 @@
+---
+claimed_at: 2026-12-01T07:42:03Z
+claimed_by: skilletor-release-manager
+class: standard
+completed: 2026-12-01T07:42:03Z
+created: 2026-12-01T06:17:54Z
+id: 292
+priority: medium
+started: 2026-12-01T07:07:33Z
+status: done
+tags:
+- getty-bun
+- skills
+title: 'Skills and docs after agent-bun-runtime 0.2.0: SDK hook entry, polyglot, macOS'
+updated: 2026-12-01T07:42:07Z
+---
+
+After k280 and the v0.2.0 re-render: bring skills/skilletor (bundled skill and references), .claude/skills/skilletor-core, .claude/rules/skilletor-rules.md, README and Changes ({{$NEXT}} only) in line: Claude Code on Windows through getty-bun.cmd, macOS supported, hook I/O through the SDK codecs and its failure behaviour. Branch getty-bun.
+
+2026-12-01 07:14 Skill/agent/rule text done, tree uncommitted (7 files): skills/skilletor/SKILL.md (Runtime bullet; 155 lines, unchanged count), skills/skilletor/references/runtime.md (start lines per caller incl. the getty-bun.cmd polyglot, platform table with Windows Claude Code and macOS 13+, 'got no arguments' under dash, new section on agent-bun-runtime: HOOK_INPUT_INVALID, options through .ps1), .claude/skills/skilletor-core/SKILL.md (hook I/O through the SDK main(), starters, dist bundles two packages, CI legs point to ci.yml; duplicated Hazards section dropped; 179 to 178 lines), references/hand-tests.md (hook_event_name required, verbatim hook line via sh -c), release-manager agent (cmp of .sh/.ps1/.cmd, SDK exact pin), worker agent (test/hook-entry.test.ts), skilletor-rules.md (polyglot exit 1, three files in the copy). Verified: static check 0 errors; bun run test 1367 pass / 18 skip / 0 fail; hand-test lines and a verbatim hook line run locally under dash (Linux). Also found, not mine: the header comment of .github/workflows/ci.yml still says Claude Code lines are not run on Windows and macOS waits for a darwin target; the installed getty-bun skill copy still lists macOS as unsupported. README/docs/Changes remain with the main session.
+
+2026-12-01 07:35 skill-author, auditor fixes 1-8 applied (uncommitted): bundled SKILL.md runtime bullet (starters on three platforms, no host has run them; HOOK_INPUT_INVALID named as 'hook did not run'), references/runtime.md (host caveat under the platform table for all rows, 'its targets', .ps1 options not yet run by skilletor's tests, macOS install tools without the preinstalled claim, closing sentence for the other SDK codes), skilletor-core (advisory: true -> continue-on-error), hand-tests.md (cwd-changed codex exception, verbatim hook line downloads Bun into an empty GETTY_HOME), skilletor-rules.md starter hazard sentence. Differs from the proposal: SKILL.md does not single out Linux as host-verified; runtime.md also names HANDLER_FAILED and HOOK_EFFECT_UNSUPPORTED, which the SDK has. Static check 0 errors (bodies 152 / 175 lines); bun run test 1367 pass / 18 skip / 0 fail. Also found: the header comment of .github/workflows/ci.yml still says Claude Code hook lines are not run on Windows and macOS waits for a darwin target - both stale against the starters and test/windows-starter.test.ts; skilletor-rules.md has 4 lines over 100 columns outside this fix.
+
+Committed as d0f240d, pushed; audited by skilletor-skill-auditor before the commit (2 must-fixes and 8 smaller fixes applied; description trigger and skilletor-core length noted on k245).
