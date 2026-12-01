@@ -1,0 +1,31 @@
+---
+claimed_at: 2026-12-01T07:41:33Z
+claimed_by: skilletor-release-manager
+class: standard
+completed: 2026-12-01T07:41:33Z
+created: 2026-12-01T06:17:47Z
+id: 290
+priority: medium
+started: 2026-12-01T06:18:03Z
+status: done
+tags:
+- getty-bun
+- hooks
+title: Re-render the getty-bun starters at agent-bun-runtime v0.2.0, Claude Code hooks
+  on the polyglot
+updated: 2026-12-01T07:41:39Z
+---
+
+Move the agent-bun-runtime source ref in .claude/skilletor.json from v0.1.0 to v0.2.0, re-render skills/getty-bun-install, copy the starters (now with getty-bun.cmd) to bootstrap/, extend check-starters to the polyglot. hooks/hooks.json: Claude Code hook lines in shell form on the dot-sourced polyglot (agent-bun-runtime ADR 0010), so Claude Code on Windows has a way (F2). Un-skip what launcher.test.ts skipped on win32 where the polyglot makes it runnable. Branch getty-bun.
+
+2026-12-01 06:19 Started. Read agent-bun-runtime v0.2.0 (claude-code.md, paths-platforms.md, bootstrap/README Polyglot, ADR 0010, Changes). Plan: ref bump, re-render in a temp clone, copy three bootstrap files, hooks.json to the polyglot shell-form line, check-starters + tests for getty-bun.cmd, background-sync spawn keeps BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 instead of deleting it (contract change at 0.2.0).
+
+2026-12-01 06:33 Done in the tree (uncommitted): source ref v0.2.0; skills/getty-bun-install re-rendered in a temp clone (sync --force there, the fresh clone has no lock) and copied, bootstrap/ = render for getty-bun.sh, .ps1 and the new .cmd; hooks/hooks.json: four lines in shell form on the polyglot, '. "${CLAUDE_PLUGIN_ROOT}/bootstrap/getty-bun.cmd" run dist/skilletor.js hook <event> claude-code; exit $LASTEXITCODE', timeout 600 kept; check-starters compares getty-bun.cmd too (.cicd runs it unchanged); src/hooks.ts: the background sync child no longer deletes BUN_RUNTIME_TRANSPILER_CACHE_PATH but sets it to 0 (contract change at 0.2.0; deleting it let Bun pick a cache dir in the user's home); src/cli.ts: comment only; dist rebuilt. Tests: manifest, launcher (line under sh, dash, bash -c; dash without bash = one getty-bun line, exit 1), check-starters, hooks (k290 cache test, seen red first), windows-starter (Claude Code lines through the polyglot under PowerShell and Git Bash, win32 only).
+
+2026-12-01 06:33 Verified on linux-x64, Bun 1.4.5, temp HOME: typecheck ok; bun run test 1359 pass, 18 skip, 0 fail (HEAD: 1353/15); skips: 11 hermes-real (no Hermes Agent under the temp HOME), 1 windows-path-identity and 6 windows-starter (win32 only, 3 of them new); check-dist ok; check-starters green in a fresh clone carrying the changes; cmp of the three bootstrap files against the render equal. Hand run of the four lines verbatim via /bin/sh -c (dash 0.5.12): exit 0, SessionStart and CwdChanged printed their JSON. NOT verified: anything on Windows (the three new win32 tests have never run; the PowerShell row uses the root as substituted text with a mixed-slash path, which agent-bun-runtime's CI did not run in that spelling), macOS, a real Claude Code session. Also found: with dash as /bin/sh (Debian, Ubuntu) every Claude Code hook now needs bash, xargs and /proc, else exit 1 with one getty-bun line on every event (was: plain sh only) - maintainer's call whether that is acceptable; stale text for k292 and .github comment for k291 are in the report.
+
+2026-12-01 06:33 Commit-ready tree on getty-bun, nothing committed. Changed: .claude/skilletor.json (ref v0.2.0), skills/getty-bun-install/ and bootstrap/ (render, + getty-bun.cmd), hooks/hooks.json (polyglot shell-form lines), scripts/check-starters.mjs, src/hooks.ts, src/cli.ts (comment), dist/skilletor.js, tests. Verified: typecheck, bun run test 1359 pass / 18 skip / 0 fail, check-dist, check-starters in a fresh clone, cmp against the render, hand run of the four lines via /bin/sh (dash). Not verified: Windows, macOS, a live Claude Code. Open for the maintainer: dash hosts now need bash + xargs + /proc for the Claude Code hooks.
+
+2026-12-01 06:37 Committed as eb3c487 and pushed; local gate green (1359 pass / 18 skip / 0 fail, check-dist, check-starters in a fresh clone). Waiting for CI.
+
+Committed as eb3c487, pushed. CI on eb3c487: ubuntu, Windows, SimpiCI green; the new win32 polyglot tests ran in the Windows leg for the first time (leg green; whether single tests skipped is not readable without the log).
