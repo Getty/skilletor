@@ -12,11 +12,11 @@ description: "skilletor CLI — installs and updates skills, agents and rules fr
   above this SKILL.md (`…/skilletor/<version>/skills/skilletor/SKILL.md` → `…/skilletor/<version>/bin/skilletor`);
   `<version>` from that listed path, never from memory. Codex runs skilletor's hooks only once
   trusted in `/hooks`, again after an update changes them; until then `sync` by hand.
-- **Runtime:** Bun, pinned in the plugin's getty-bun starter (`bootstrap/getty-bun.sh`), installed
-  under `~/.getty` on first use — no Node, no Perl; a slow first hook after an install or update
-  is that download. Linux; Windows: Codex hooks from the installed plugin (`commandWindows` runs
-  `getty-bun.ps1`), Hermes from a checkout; Claude Code on Windows and macOS not supported yet.
-  `getty-bun: ` lines (the starter's) and the CLI on native Windows: [references/runtime.md](references/runtime.md).
+- **Runtime:** Bun, pinned in the plugin's getty-bun starters (`bootstrap/getty-bun.*`), installed
+  under `~/.getty` on first use — no Node; a slow first hook after an install or update is
+  that download. Starters: Linux (glibc), macOS, Windows x64; no host has run them yet.
+  A `getty-bun: ` line (the starter's, exit 1), `agent-bun-runtime: HOOK_INPUT_INVALID` (the hook did
+  not run), each platform's limits, the CLI on native Windows: [references/runtime.md](references/runtime.md).
 - **Hermes Agent:** `hermes skilletor <command>` runs the CLI the plugin uses; setup: [references/hermes.md](references/hermes.md).
 
 ## Do not hand-edit a managed file — change it in the source

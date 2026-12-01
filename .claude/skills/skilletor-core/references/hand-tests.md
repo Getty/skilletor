@@ -9,14 +9,23 @@
   exported one survives a changed `HOME`), `BUN_RUNTIME_TRANSPILER_CACHE_PATH=0`, and a marker (`$HOME/.claude.json`,
   `$CODEX_HOME/installation_id`) or `targets` — else no harness is detected. A
   `targets` naming `hermes` also needs a temp `HERMES_HOME`.
-- Hook tests are black-box: stdin JSON → stdout JSON via `runHook`. Drive the
-  real CLI the same way, with a temp project as `cwd`:
+- Hook tests are black-box: input object → `HookOutput` via `runHook`; the entry around it
+  (stdin, codec, stdout) in `test/hook-entry.test.ts`. Drive the real CLI with a temp project
+  as `cwd`. For `claude-code` (or no host) and `codex` the stdin must carry `hook_event_name`
+  matching the event in the hook line — else exit 0, one
+  `agent-bun-runtime: HOOK_INPUT_INVALID:` line on stderr, and the hook did not run
+  (exception: `cwd-changed codex` is skilletor's own I/O and ignores malformed input):
   `T=$(mktemp -d); mkdir -p "$T/home" "$T/proj"; touch "$T/home/.claude.json"`,
   `E="HOME=$T/home CODEX_HOME=$T/codex GETTY_HOME=$T/getty BUN_RUNTIME_TRANSPILER_CACHE_PATH=0"`, then
   `printf '{"cwd":"%s","hook_event_name":"SessionStart"}' "$T/proj" | env $E bun dist/skilletor.js hook session-start`.
   `bun dist/skilletor.js` skips the starter; `bin/skilletor` goes through it and downloads the
   pinned Bun into the empty `$T/getty` (offline: exit 1, one `getty-bun:` line) — use it only to
-  test the starter path. Below, `…` stands for `env $E bun dist/skilletor.js`.
+  test the starter path. A Claude Code hook line verbatim (polyglot, then starter):
+  `L=<a "command" of hooks/hooks.json>`, then `printf … | env $E CLAUDE_PLUGIN_ROOT=<checkout> sh -c "$L"`
+  from the temp project; it downloads Bun first while `$T/getty` is empty — point `GETTY_HOME`
+  at a home whose slot is ready (`getty-bun.sh status`) to skip that. Pass `$L` as the whole `-c` line: with dash as `sh`, a prefix before
+  its `.` (`cd … &&`) ends in `getty-bun: getty-bun.cmd got no arguments`, exit 1. Below, `…` stands for
+  `env $E bun dist/skilletor.js`.
   A move: `printf '{"old_cwd":"%s","new_cwd":"%s","hook_event_name":"CwdChanged"}' "$T/proj" "$T/wt" | … hook cwd-changed`.
   Its project is the checkout (git top level) of `new_cwd`, even with `$CLAUDE_PROJECT_DIR`
   set; it prints nothing unless that is another checkout than `old_cwd`'s, with its own

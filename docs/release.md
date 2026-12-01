@@ -6,8 +6,12 @@ the switch to Bun (hub task `agent-developer k5`) there is no CPAN dist, no `dzi
 binary any more. Everything outward-facing — merge, push to `main`, tag, GitHub release,
 marketplace — is Getty's to run. Steps 1 to 3 are local and can run anytime.
 
-**Not released yet:** the Bun runtime waits for getty-bun on macOS (darwin-x64,
-darwin-aarch64) and for its `.cmd` starter for Claude Code on Windows (hub decisions F5, F2).
+**Not released yet:** the starters of agent-bun-runtime v0.2.0 bring the macOS targets
+(darwin-x64, darwin-aarch64) and the `.cmd` starter for Claude Code on Windows (hub decisions
+F5, F2). Before the release, each host runs the hook lines once on an empty `GETTY_HOME`:
+Claude Code, Codex and Hermes on Linux, Claude Code on Windows and on macOS. Codex and Hermes
+on Windows and macOS have not run them under a real host either; whether the release waits
+for those too is Getty's call.
 
 **Open:** how a release is stamped and tagged without `dzil` (the `{{$NEXT}}` line in
 `Changes`, the tag spelling `vX.Y.Z` or bare) is Getty's decision; the steps below assume a

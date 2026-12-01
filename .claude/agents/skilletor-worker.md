@@ -36,5 +36,6 @@ Repo truths that live in no skill:
   main agent, which routes bundled skill text to `skilletor-skill-author`; do not
   edit skill text.
 - The hook path must stay silent and fast: a new hook code path needs a
-  black-box test through `runHook` and must still exit 0 on every failure. A test that
+  black-box test through `runHook` and must still exit 0 on every failure; a change to the
+  entry around it (stdin, codec, stdout) one in `test/hook-entry.test.ts`. A test that
   spawns the starter uses `test/helpers/gettybun.ts` (`readySlot`), never the network.

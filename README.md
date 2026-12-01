@@ -113,13 +113,13 @@ installed and only updates it.
 its modules as empty stubs, and its `skilletor` command only says where to go instead. Remove it
 with `cpanm --uninstall Skilletor` and install skilletor one of the ways above.
 
-Windows: the script is for Linux (macOS waits for getty-bun, see [Status](#status)). On
-Windows only the Codex hooks and the Hermes adapter run today, through
-`bootstrap\getty-bun.ps1`; Claude Code on Windows and a `skilletor` command for PowerShell are
-not supported yet ([Requirements](#requirements)). A command without options runs there
-through the starter: `powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy
-Bypass -File "<plugin root>\bootstrap\getty-bun.ps1" run dist/skilletor.js sync` (an argument
-beginning with `-` is not passed on safely yet).
+Windows: the script is for Linux and macOS (macOS has not been run yet, see
+[Status](#status)). On Windows the hooks of Claude Code and Codex and the Hermes adapter run
+through the starters in `bootstrap\`; a `skilletor` command for PowerShell or cmd is not
+there yet ([Requirements](#requirements)). A command runs there through the starter:
+`powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "<plugin
+root>\bootstrap\getty-bun.ps1" run dist/skilletor.js sync` (options pass in the forms `-x`,
+`--name` and `--name=value`; no skilletor test runs one through the `.ps1` yet).
 
 ## First steps
 
@@ -262,17 +262,19 @@ What is released, what is switched on, and what is tested where:
 - **Runtime: Bun through getty-bun.** skilletor runs on the Bun version pinned in
   `package.json` (`gettyBun.bunVersion`, 1.4.5), started by the getty-bun starters in
   `bootstrap/` from [agent-bun-runtime](https://github.com/Getty/agent-bun-runtime). Node.js,
-  the Perl port and the planned release binaries are gone. getty-bun has no macOS target yet,
-  and Claude Code on Windows waits for its `.cmd` starter: until both exist this runtime is not
-  released ([Which engine runs](#which-engine-runs)).
+  the Perl port and the planned release binaries are gone. The starters are those of
+  agent-bun-runtime v0.2.0, with macOS targets and the `.cmd` file that starts Claude Code's
+  hooks on Windows too. Neither a Mac nor Claude Code on Windows has run skilletor on it yet,
+  and this runtime is not released ([Which engine runs](#which-engine-runs)).
 - **Tested.** On every push, SimpiCI (`.cicd/`) runs in the `oven/bun` image of the pinned
   version: typecheck, the tests, a rebuild of `dist/skilletor.js` compared byte for byte with
   the committed one, and `check-starters`, which renders `getty-bun-install` afresh and
   compares it with `skills/getty-bun-install/` and with the copies in `bootstrap/`. `ci.yml`
-  runs the same gates on Ubuntu and Windows, both required; its macOS leg is advisory and
-  expected red until getty-bun has a darwin target. On Windows the tests of the sh scripts
-  (`install.sh`, `bin/skilletor`, Claude Code's hook lines) skip themselves, and the Codex hook
-  lines and the Hermes adapter run through `getty-bun.ps1` against an installed Bun. The Hermes support is
+  runs the same gates on Ubuntu, Windows and macOS; the workflow's matrix says which legs are
+  required. On Windows the tests of the sh scripts (`install.sh`, `bin/skilletor`) skip
+  themselves, and the hook lines of Claude Code (through `getty-bun.cmd`, under PowerShell
+  and Git Bash) and of Codex and the Hermes adapter (through `getty-bun.ps1`) run against an
+  installed Bun. The Hermes support is
   tested against a real Hermes Agent on Linux only, on a machine that has one
   (`test/hermes-real.test.ts`, skipped in CI). Live Claude Code, Codex and Hermes sessions are
   not part of CI.
@@ -282,18 +284,32 @@ What is released, what is switched on, and what is tested where:
 - `git` and a POSIX `sh`. Bun is not a requirement: the starter installs the pinned version
   per user under `~/.getty` (`$GETTY_HOME`) on the first start, downloading it with `curl` or
   `wget`, and every later start runs it from there without the network.
-- Linux. macOS: not yet (above).
-- Windows: the Codex hooks (`commandWindows`) and the Hermes adapter run
-  `bootstrap\getty-bun.ps1` through `powershell.exe -ExecutionPolicy Bypass -File`. Claude Code
-  on Windows and a `skilletor` command for PowerShell or cmd are not supported yet. Sources
+- Linux (glibc). Where `/bin/sh` is dash (Debian, Ubuntu), Claude Code's hooks also need
+  `bash`, `xargs` and `/proc`; without them each hook ends with one `getty-bun:` line and
+  exit 1.
+- macOS 13 or later, Intel and Apple silicon: the starter has the targets, the first install
+  needs `perl` (for its lock), `unzip`, `shasum` and `curl` or `wget`, and `git` comes with
+  the Xcode Command Line Tools. Not run by a user or under a host yet.
+- Windows x64: Claude Code's hooks start through `bootstrap\getty-bun.cmd` (Git Bash, or
+  PowerShell without it), the Codex hooks (`commandWindows`) and the Hermes adapter run
+  `bootstrap\getty-bun.ps1` through `powershell.exe -ExecutionPolicy Bypass -File`. Claude
+  Code on Windows has not run them yet; a `skilletor` command for PowerShell or cmd is not
+  there yet. Sources
   are checked out with the repository's line endings, whatever `core.autocrlf` says, so a
   project synced on Windows and on Linux gets the same files and lock.
 
 ### Which engine runs
 
 One: `dist/skilletor.js`, bundled with `bun build`, on the pinned Bun. Every hook calls the
-starter itself (`sh bootstrap/getty-bun.sh run dist/skilletor.js hook <event> <host>`, the
-host `claude-code`, `codex` or `hermes` as a word, never a `--` flag); `bin/skilletor` — the
+starter itself with `run dist/skilletor.js hook <event> <host>`, the host `claude-code`,
+`codex` or `hermes` as a word, never a `--` flag: Claude Code through
+`. "${CLAUDE_PLUGIN_ROOT}/bootstrap/getty-bun.cmd" …; exit $LASTEXITCODE`, one line that sh,
+Git Bash and PowerShell all read, Codex and Hermes through `sh bootstrap/getty-bun.sh` (on
+Windows `getty-bun.ps1`). Claude Code's and Codex's hooks read the host's JSON and write
+their answer through the SDK of agent-bun-runtime (`@getty/agent-bun-runtime`, bundled): a
+stdin that is not the host's payload — empty, not JSON, another event's, over 16 MiB — runs
+nothing and ends with exit 0 and one `agent-bun-runtime: HOOK_INPUT_INVALID:` line on
+stderr. `bin/skilletor` — the
 command `install.sh` links, the Claude Code plugin puts on `PATH` and the Hermes adapter's
 fallback — is a small sh script that does the same with its arguments passed through.
 
@@ -1379,9 +1395,9 @@ bun run typecheck && bun run test && bun run build && bun run check-dist
 bun run check-starters    # bootstrap/ and skills/getty-bun-install/ against a fresh render
 ```
 
-`bootstrap/getty-bun.sh` and `.ps1` are never edited by hand: `.claude/skilletor.json` renders
-`getty-bun-install@agent-bun-runtime` into `skills/getty-bun-install/` (`"into": "plugin"`),
-and `bootstrap/` holds copies of its two starters. A Bun bump changes `vars.bun_version` there
+`bootstrap/getty-bun.sh`, `.ps1` and `.cmd` are never edited by hand: `.claude/skilletor.json`
+renders `getty-bun-install@agent-bun-runtime` into `skills/getty-bun-install/` (`"into":
+"plugin"`), and `bootstrap/` holds copies of its three files. A Bun bump changes `vars.bun_version` there
 and `gettyBun.bunVersion` in `package.json`, then syncs, copies the starters and rebuilds
 `dist/` in one commit.
 
