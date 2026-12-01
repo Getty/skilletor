@@ -1,0 +1,14 @@
+---
+class: standard
+created: 2026-12-01T07:40:28Z
+id: 293
+priority: low
+status: backlog
+tags:
+- sync
+- signals
+title: Sync stopped by a group signal exits 0 when its git dies first
+updated: 2026-12-01T07:40:28Z
+---
+
+Found in k291 (macOS CI, test/sync-lock-stop.test.ts). A stop sent to the whole process group (a host cancelling a hook, Ctrl+C) also reaches the lock holder's git fetch. If git dies about 5 ms or more before the holder's own listener runs, the fetch fails, the sync ends the ordinary way with a source warning and exit 0 instead of ending by the signal; spec 6.5 says the stopper sees nothing different but the lock gone. Lock and state are safe in both orders. Reproduced on Linux with an injected lag. A fix sits in src/sources/git.ts (treat a git ended by a stop signal, not our own timeout, as our stop) and changes what pkill git does: a design decision. Since k291 the tests signal the holder alone, so the group delivery is untested.
