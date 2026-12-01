@@ -3,13 +3,15 @@
 // the checkout it belongs to (k139), and runs dist/skilletor.js there through
 // bootstrap/getty-bun.sh with every argument, options included (F4). The hook lines of
 // hooks/hooks.json and hooks/codex-hooks.json, run as each host spells them, reach the entry as
-// `hook <event> <host>`, also from a plugin root with a space (k244). Every run uses a GETTY_HOME
-// of the test's own with a ready slot (test/helpers/gettybun.ts): nothing is downloaded.
-// POSIX only: Windows has no sh launcher, and its Claude Code path is open (F2).
+// `hook <event> <host>`, also from a plugin root with a space (k244). Claude Code's lines are
+// shell form on the polyglot bootstrap/getty-bun.cmd (k290, agent-bun-runtime ADR 0010) and run
+// here under `sh -c`, dash and bash. Every run uses a GETTY_HOME of the test's own with a ready
+// slot (test/helpers/gettybun.ts): nothing is downloaded.
+// POSIX only: Windows has no sh launcher; its Claude Code lines run in test/windows-starter.test.ts.
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { homeEnv } from "./helpers/harness.ts";
@@ -28,12 +30,13 @@ let getty: NodeJS.ProcessEnv;
 /** The same with this checkout's real bundle. */
 let real: string;
 
-/** This checkout's bin/skilletor and bootstrap/getty-bun.sh in `dir`. */
+/** This checkout's bin/skilletor, bootstrap/getty-bun.sh and the polyglot in `dir`. */
 function copyLaunchers(dir: string): void {
   mkdirSync(join(dir, "bin"), { recursive: true });
   mkdirSync(join(dir, "bootstrap"), { recursive: true });
   copyFileSync(join(repo, "bin", "skilletor"), join(dir, "bin", "skilletor"));
   copyFileSync(join(repo, "bootstrap", "getty-bun.sh"), join(dir, "bootstrap", "getty-bun.sh"));
+  copyFileSync(join(repo, "bootstrap", "getty-bun.cmd"), join(dir, "bootstrap", "getty-bun.cmd"));
 }
 
 before(() => {
@@ -145,18 +148,73 @@ const EVENTS: Record<string, string> = {
   SessionStart: "session-start", UserPromptSubmit: "user-prompt-submit", CwdChanged: "cwd-changed", PostToolUse: "post-tool-use",
 };
 
-test("Claude Code's hook lines, in exec form with the plugin root substituted, run the entry with event and host", { skip }, () => {
-  for (const [event, groups] of Object.entries(hookFile("hooks.json"))) {
-    const h = groups[0]!.hooks[0]!;
-    assert.equal(h.command, "sh");
-    const args = h.args!.map((a) => a.replaceAll("${CLAUDE_PLUGIN_ROOT}", checkout));
-    const input = JSON.stringify({ hook_event_name: event, cwd: tmp.dir });
-    const r = run(h.command, args, getty, input);
-    assert.equal(r.status, 0, `${event}: ${r.stderr}`);
-    const out = JSON.parse(r.stdout) as { args: string[]; stdin: string };
-    assert.deepEqual(out.args, ["hook", EVENTS[event], "claude-code"], event);
-    assert.equal(out.stdin, input, event);
+/** `name` on PATH, or undefined. */
+function onPath(name: string): string | undefined {
+  for (const dir of (process.env.PATH ?? "").split(":")) {
+    if (dir && existsSync(join(dir, name))) return join(dir, name);
   }
+  return undefined;
+}
+
+// The shells a shell-form hook line meets on POSIX. Claude Code runs it with `sh -c`; dash and
+// bash by name cover both families whatever this machine's sh is. dash's `.` passes no arguments:
+// the polyglot reads the line from /proc and runs it again under bash, so a dash row needs /proc
+// (Linux) and bash.
+const dashReruns = existsSync("/proc/self/cmdline") && onPath("bash") !== undefined;
+const HOOK_SHELLS: { shell: string; skip: string | false }[] = [
+  { shell: "sh", skip },
+  { shell: "dash", skip: skip || (!onPath("dash") && "dash is not installed") || (!dashReruns && "dash needs /proc and bash to pass the hook's arguments") },
+  { shell: "bash", skip: skip || (!onPath("bash") && "bash is not installed") },
+];
+
+/** Claude Code's lines of hooks/hooks.json, shell form: [event, line]. */
+function claudeLines(): [string, string][] {
+  return Object.entries(hookFile("hooks.json")).map(([event, groups]) => {
+    const h = groups[0]!.hooks[0]!;
+    assert.equal(h.args, undefined, "shell form: no args");
+    return [event, h.command];
+  });
+}
+
+for (const { shell, skip: skipShell } of HOOK_SHELLS) {
+  // Asserts: each line, as Claude Code hands it to the hook shell – ${CLAUDE_PLUGIN_ROOT} replaced
+  // as text (a root with a space) and exported – and verbatim, expanded by the shell from the
+  // environment alone, runs the entry with `hook <event> claude-code`, the hook's JSON on stdin
+  // and the caller's cwd, exits 0, and the starter says nothing.
+  test(`Claude Code's hook lines under ${shell} -c dot-source the polyglot and run the entry with event and host`, { skip: skipShell }, () => {
+    assert.ok(checkout.includes(" "));
+    for (const [event, verbatim] of claudeLines()) {
+      for (const line of [verbatim.replaceAll("${CLAUDE_PLUGIN_ROOT}", checkout), verbatim]) {
+        const input = JSON.stringify({ hook_event_name: event, cwd: tmp.dir });
+        const r = run(shell, ["-c", line], { ...getty, CLAUDE_PLUGIN_ROOT: checkout }, input);
+        const at = `${event} under ${shell}: ${line}`;
+        assert.equal(r.status, 0, `${at}: ${r.stderr}`);
+        assert.equal(r.stderr, "", at);
+        const out = JSON.parse(r.stdout) as { args: string[]; stdin: string; cwd: string };
+        assert.deepEqual(out.args, ["hook", EVENTS[event], "claude-code"], at);
+        assert.equal(out.stdin, input, at);
+        assert.equal(out.cwd, tmp.dir, at);
+      }
+    }
+  });
+}
+
+// Asserts the polyglot's documented limit for dash as /bin/sh (Debian, Ubuntu): with no bash on
+// PATH the line cannot be re-run with its arguments, so it ends with the polyglot's one line and
+// exit 1, the entry never runs. PATH here holds dash as `sh` and xargs, nothing else.
+test("under dash without bash on PATH, a Claude Code hook line fails with one getty-bun line and exit 1", {
+  skip: skip || (!onPath("dash") && "dash is not installed") || (!onPath("xargs") && "xargs is not installed")
+    || (!existsSync("/proc/self/cmdline") && "no /proc: dash fails earlier, for another reason"),
+}, () => {
+  const bin = join(tmp.dir, "dash only");
+  mkdirSync(bin);
+  symlinkSync(onPath("dash")!, join(bin, "sh"));
+  symlinkSync(onPath("xargs")!, join(bin, "xargs"));
+  const line = claudeLines()[0]![1].replaceAll("${CLAUDE_PLUGIN_ROOT}", checkout);
+  const r = run(join(bin, "sh"), ["-c", line], { ...getty, CLAUDE_PLUGIN_ROOT: checkout, PATH: bin }, "{}");
+  assert.equal(r.status, 1, r.stderr);
+  assert.equal(r.stdout, "");
+  assert.match(r.stderr, /^getty-bun: getty-bun\.cmd got no arguments; .*bash.*\n$/);
 });
 
 test("Codex's hook lines, substituted as text and run by sh -c, survive a plugin root with a space (k244)", { skip }, () => {
@@ -176,12 +234,11 @@ test("Codex's hook lines, substituted as text and run by sh -c, survive a plugin
 test("the real bundle behind a real hook line exits 0 with at most one JSON object, on any input", { skip }, () => {
   const home = join(tmp.dir, "hook home");
   mkdirSync(home);
-  const h = hookFile("hooks.json").SessionStart![0]!.hooks[0]!;
-  const args = h.args!.map((a) => a.replaceAll("${CLAUDE_PLUGIN_ROOT}", real));
+  const line = hookFile("hooks.json").SessionStart![0]!.hooks[0]!.command.replaceAll("${CLAUDE_PLUGIN_ROOT}", real);
   for (const input of ["", "not json", JSON.stringify({ hook_event_name: "SessionStart", source: "startup", cwd: home })]) {
-    const r = spawnSync("sh", args, {
+    const r = spawnSync("sh", ["-c", line], {
       encoding: "utf8", cwd: home, input,
-      env: { PATH: process.env.PATH, ...homeEnv(home), CODEX_HOME: join(home, ".no-codex"), ...getty },
+      env: { PATH: process.env.PATH, ...homeEnv(home), CODEX_HOME: join(home, ".no-codex"), CLAUDE_PLUGIN_ROOT: real, ...getty },
     });
     assert.equal(r.status, 0, r.stderr);
     if (r.stdout.trim()) assert.equal(typeof JSON.parse(r.stdout), "object");

@@ -22,6 +22,7 @@ const SCHEMA = {
 };
 const SH = "#!/bin/sh\n# version 1.4.5\necho starter\n";
 const PS1 = "# version 1.4.5\nWrite-Output starter\n";
+const CMD = ":<<\"::sh\"\n@echo off\n::sh\necho polyglot\n";
 
 function put(path: string, text: string) {
   mkdirSync(join(path, ".."), { recursive: true });
@@ -36,6 +37,7 @@ function fixture(change: (co: string, src: string) => void = () => {}) {
   put(join(src, "skills/getty-bun-install/SKILL.md"), "---\ndescription: starters\n---\nbody\n");
   put(join(src, "skills/getty-bun-install/bootstrap/getty-bun.sh.njk"), "#!/bin/sh\n# version {{ vars.bun_version }}\necho starter\n");
   put(join(src, "skills/getty-bun-install/bootstrap/getty-bun.ps1.njk"), "# version {{ vars.bun_version }}\nWrite-Output starter\n");
+  put(join(src, "skills/getty-bun-install/bootstrap/getty-bun.cmd"), CMD);
   put(join(src, "skills/getty-bun-integration/SKILL.md"), "---\ndescription: contract\n---\nbody\n");
   put(join(src, "skills/getty-bun-integration/assets/requirement.schema.json"), JSON.stringify(SCHEMA));
   put(join(co, "package.json"), JSON.stringify({ gettyBun: { contractVersion: 1, bunVersion: "1.4.5" } }));
@@ -50,8 +52,10 @@ function fixture(change: (co: string, src: string) => void = () => {}) {
   put(join(co, "skills/getty-bun-install/SKILL.md"), "---\ndescription: starters\n---\nbody\n");
   put(join(co, "skills/getty-bun-install/bootstrap/getty-bun.sh"), SH);
   put(join(co, "skills/getty-bun-install/bootstrap/getty-bun.ps1"), PS1);
+  put(join(co, "skills/getty-bun-install/bootstrap/getty-bun.cmd"), CMD);
   put(join(co, "bootstrap/getty-bun.sh"), SH);
   put(join(co, "bootstrap/getty-bun.ps1"), PS1);
+  put(join(co, "bootstrap/getty-bun.cmd"), CMD);
   change(co, src);
   const git = (...args: string[]) => execFileSync("git", args, { cwd: co, stdio: "pipe" });
   git("init", "-q", "-b", "main");
@@ -100,6 +104,13 @@ test("k282: a failed render fails even though the committed files stay", () => {
 test("k282: bootstrap/ copies that drifted from the rendered starters fail", () => {
   expectFail(fixture((co) => put(join(co, "bootstrap/getty-bun.ps1"), PS1 + "# edited\n")),
     "bootstrap/getty-bun.ps1 differs from skills/getty-bun-install/bootstrap/getty-bun.ps1");
+});
+
+test("k290: a polyglot in bootstrap/ that is missing or drifted from the rendered one fails", () => {
+  expectFail(fixture((co) => rmSync(join(co, "bootstrap/getty-bun.cmd"))),
+    "bootstrap/getty-bun.cmd differs from skills/getty-bun-install/bootstrap/getty-bun.cmd");
+  expectFail(fixture((co) => put(join(co, "bootstrap/getty-bun.cmd"), CMD + "rem edited\n")),
+    "bootstrap/getty-bun.cmd differs from skills/getty-bun-install/bootstrap/getty-bun.cmd");
 });
 
 test("k282: gettyBun.bunVersion other than the starters' and vars' pin fails", () => {

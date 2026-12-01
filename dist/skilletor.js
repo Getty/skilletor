@@ -13025,7 +13025,6 @@ var BUN_DROPPED_ENV = [
   "BUN_INSPECT_CONNECT_TO",
   "NODE_PATH",
   "NODE_COMPILE_CACHE",
-  "BUN_RUNTIME_TRANSPILER_CACHE_PATH",
   "BUN_INTERNAL_WEBVIEW_HOST"
 ];
 function defaultBackground(ctx, spawnChild = spawn) {
@@ -13037,6 +13036,7 @@ function defaultBackground(ctx, spawnChild = spawn) {
     flags.push("--no-install", `--config=${emptyBunConfig(ctx)}`, "--no-env-file");
     for (const name of BUN_DROPPED_ENV)
       delete env[name];
+    env.BUN_RUNTIME_TRANSPILER_CACHE_PATH = "0";
   }
   const child = spawnChild(process.execPath, [...flags, ctx.binPath, "hook", "__sync-background"], {
     detached: true,

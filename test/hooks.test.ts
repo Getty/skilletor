@@ -351,6 +351,34 @@ test("k133: the default background spawn is detached, silent and hides its windo
   assert.equal(calls.length, 1);
 });
 
+// Asserts (k290): the background child's transpiler cache stays off, as the starters set it from
+// agent-bun-runtime 0.2.0 (BUN_RUNTIME_TRANSPILER_CACHE_PATH=0, set rather than removed): whether
+// the hook's environment carries the starter's 0, a directory of the session's, or nothing, the
+// child gets 0 and Bun picks no cache directory in the user's home.
+test("k290: under Bun the background child runs with the transpiler cache off", { skip: !process.versions.bun && "Bun's own variable" }, () => {
+  const NAME = "BUN_RUNTIME_TRANSPILER_CACHE_PATH";
+  const saved = process.env[NAME];
+  const seen: (string | undefined)[] = [];
+  const fake = (_c: string, _a: string[], options: object) => {
+    seen.push(((options as { env: NodeJS.ProcessEnv }).env)[NAME]);
+    return { unref: () => {} };
+  };
+  const tmp = makeTmpDir(); // stateRoot: on Windows the empty --config file is written there
+  const ctx = { home: "/h", projectDir: "/p/proj", binPath: "/bin/skilletor.js", stateRoot: tmp.dir } as HookContext;
+  try {
+    for (const value of ["0", "/session/cache", undefined]) {
+      if (value === undefined) delete process.env[NAME];
+      else process.env[NAME] = value;
+      defaultBackground(ctx, fake);
+    }
+    assert.deepEqual(seen, ["0", "0", "0"]);
+  } finally {
+    if (saved === undefined) delete process.env[NAME];
+    else process.env[NAME] = saved;
+    tmp.cleanup();
+  }
+});
+
 // Asserts (k278): under Bun the background child starts as the getty-bun starters start Bun –
 // `--no-install --config=<empty> --no-env-file`, without the variables they remove – so the
 // project it inherits as cwd cannot reach it: neither its bunfig.toml preload nor its .env, nor a
