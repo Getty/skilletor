@@ -1,5 +1,5 @@
 {
-  "description": "A move into no skilletor project is silent and writes nothing (spec §8, k147): CwdChanged and PostToolUse into a git checkout without a skilletor.json (from a subdirectory: its top level has none), a plain directory outside git and the home dir – whose .claude/skilletor.json is the user config, and whose user scope a move never syncs, though it installs a skill – and input without a cwd or with one that is no string. Every run exits 0.",
+  "description": "A move into no skilletor project is silent and writes nothing (spec §8, k147): CwdChanged and PostToolUse into a git checkout without a skilletor.json (from a subdirectory: its top level has none), a plain directory outside git and the home dir – whose .claude/skilletor.json is the user config, and whose user scope a move never syncs, though it installs a skill – and input without a cwd or with a new_cwd that is no string; a cwd that is no string is the SDK codec's silent failure (k280): one `agent-bun-runtime: HOOK_INPUT_INVALID:` line on stderr. Every run exits 0.",
   "git": {
     "shared": {
       "url": "https://conformance.invalid/shared.git",

@@ -17,7 +17,8 @@ function copyCheckout(checkout: string) {
   }
 }
 
-/** Copy the runtime dependencies (nunjucks and what it requires) into the checkout's node_modules. */
+/** Copy what the bundle holds – the runtime dependencies (nunjucks and what it requires) and the
+ *  SDK the hook entry is built on (k280, a build-time dependency) – into the checkout's node_modules. */
 function copyRuntimeDeps(checkout: string) {
   const seen = new Set<string>();
   const copy = (name: string) => {
@@ -29,7 +30,7 @@ function copyRuntimeDeps(checkout: string) {
     for (const dep of Object.keys(pkg.dependencies ?? {})) copy(dep);
   };
   const root = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"));
-  for (const dep of Object.keys(root.dependencies)) copy(dep);
+  for (const dep of [...Object.keys(root.dependencies), "@getty/agent-bun-runtime"]) copy(dep);
 }
 
 function runScript(checkout: string, script: string, ...args: string[]) {
@@ -118,7 +119,8 @@ test("k220: build refuses a node_modules linked from outside the checkout", { sk
 
     const result = runScript(checkout, "build.mjs", join(tmp.dir, "out.js"));
     assert.equal(result.status, 1, result.stderr);
-    assert.match(result.stderr, /nunjucks.*resolves outside this checkout/);
+    // The first bundled dependency in the linked node_modules is named: since k280 the SDK.
+    assert.match(result.stderr, /node_modules.*resolves outside this checkout/);
     assert.equal(existsSync(join(tmp.dir, "out.js")), false);
   } finally {
     tmp.cleanup();

@@ -4,8 +4,9 @@
 //   - the test suite          (buildTo(): a throwaway bundle to run as a black box)
 //
 // A single ESM file for the Bun runtime, nothing external: Nunjucks is bundled in and its
-// require() calls become Bun's import.meta.require. The package version is injected through
-// `define`, so it stays in one place (package.json).
+// require() calls become Bun's import.meta.require; so is the SDK the hook entry runs on
+// (@getty/agent-bun-runtime, a build-time dependency pinned exactly, k280). The package
+// version is injected through `define`, so it stays in one place (package.json).
 //
 // Bun names every bundled module in a comment by its path relative to the working directory,
 // so bundle() builds from the checkout root: the bundle never carries the checkout's absolute

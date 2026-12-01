@@ -23,6 +23,7 @@
     "nunjucks": "^3.2.4"
   },
   "devDependencies": {
+    "@getty/agent-bun-runtime": "0.2.0",
     "@types/node": "^26.6.2",
     "@types/nunjucks": "^3.2.6",
     "smol-toml": "^1.9.0",

@@ -89,7 +89,7 @@ test("full lifecycle: add, install, update, re-render, author mode, uninstall", 
     put("skills/greet/SKILL.md.njk", "Hello {{ project.name }} v2 foo={{ vars.foo }} {% include \"snippets/tag.md\" %}\n");
     git(work, "commit", "-aqm", "v2");
     git(work, "push", "-q", url, "main");
-    r = run(["hook", "session-start"], JSON.stringify({ source: "startup", cwd: project }));
+    r = run(["hook", "session-start"], JSON.stringify({ hook_event_name: "SessionStart", source: "startup", cwd: project }));
     assert.equal(r.status, 0);
     assert.match(r.stdout, /updated/i);
     assert.match(readFileSync(greetPath, "utf8"), /v2/);

@@ -1,4 +1,7 @@
 // skilletor CLI entry point: argument parsing and dispatch (spec §7).
+import { AgentRuntimeError, main } from "@getty/agent-bun-runtime";
+import { claudeCode } from "@getty/agent-bun-runtime/claude-code";
+import { codex } from "@getty/agent-bun-runtime/codex";
 import { realpathSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 // homedir is called through the module object so a test's preload can fault it (k164,
@@ -12,7 +15,9 @@ import { backendLabel, displaySafe, reportJson, reportText, type SyncReport } fr
 import {
   cmdAdd, cmdAvailable, cmdInstall, cmdSourceList, cmdSourceRemove, cmdTrust, cmdUninstall, configPath, type Prompter,
 } from "./commands.ts";
-import { hookInputOf, projectRootOf, runHook, type HookContext, type HookInput } from "./hooks.ts";
+import {
+  HOST_EVENTS, hookEffects, hookInputOf, projectRootOf, runHook, type HookContext, type HookInput, type HookOutput,
+} from "./hooks.ts";
 
 declare const __SKILLETOR_VERSION__: string;
 const VERSION =
@@ -389,15 +394,94 @@ function hookHost(args: string[]): string | undefined {
   return args[1];
 }
 
-/** `skilletor hook <event> [claude-code|codex|hermes]`: read stdin JSON, run the hook, print
- *  JSON, always exit 0. The host is internal (the hooks files, spec §14.8; the Hermes plugin,
- *  spec §16.4); none, `claude-code` or any other value is Claude Code's behavior. Never
- *  rejects: a throw in its own setup (`homedir()`, k164) is the one warning line as well. */
+/** What a hook's own setup may throw – `homedir()`, k164 – as the one warning line. */
+function setupFailed(err: unknown): HookOutput {
+  return { systemMessage: displaySafe(`skilletor: ${(err as Error).message}`) };
+}
+
+/** The context of a hook run for `harness`; throws what `homedir()` throws. */
+function hookContext(harness: string | undefined): HookContext {
+  const home = os.homedir();
+  // Unset under Codex: runHook then takes the git top level of input.cwd (spec §14.5).
+  const projectDir = process.env.SKILLETOR_PROJECT_DIR || process.env.CLAUDE_PROJECT_DIR || undefined;
+  const ctx: HookContext = {
+    home,
+    projectDir,
+    stateRoot: join(claudeConfigDirOf(home), "skilletor"),
+    binPath: fileURLToPath(import.meta.url),
+  };
+  if (harness === "codex" || harness === "hermes") ctx.harness = harness;
+  return ctx;
+}
+
+/** The bound for a host's payload on stdin, in place of the SDK's 1 MiB: a PostToolUse payload
+ *  holds the tool's whole response and a UserPromptSubmit one the prompt, pasted text included,
+ *  while the hooks read `cwd` and `session_id` of it. 16 MiB is several times what a model's
+ *  context takes, and keeps the read – the bytes, their string, the parsed object – within some
+ *  tens of MiB. A larger payload is the SDK's silent failure: the hook does not run. */
+const HOOK_MAX_INPUT_BYTES = 16 * 1024 * 1024;
+
+/** `main()`'s working directory, which a hook never reads – it takes its project from its input
+ *  or environment: `process.cwd()` throws in a directory that is gone (k164), and `main()`,
+ *  left to ask for it, would fail every hook of a session whose worktree was removed. */
+function processCwd(): string {
+  try {
+    return process.cwd();
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * A Claude Code or Codex hook through the SDK of @getty/agent-bun-runtime (k280): `main()` reads
+ * the host's one JSON object from stdin and decodes it with the host's codec, the handler runs
+ * the hook and returns its answer as effects, the codec writes them as the host's one JSON line.
+ * `onFailure: "silent"` keeps "a hook never disturbs the session" (spec §8): whatever fails in
+ * `main()` – a stdin that is no payload of this host, one above the bound – exits 0 with nothing
+ * on stdout and one `agent-bun-runtime: <CODE>:` line on stderr, and the hook does not run.
+ * A failure of the hook itself is never thrown to `main()`: it stays the one warning line.
+ */
+function runHostHook(event: string, harness: string | undefined): Promise<number> {
+  const expected = HOST_EVENTS[event]!.name;
+  return main({
+    codec: harness === "codex" ? codex : claudeCode,
+    onFailure: "silent",
+    maxInputBytes: HOOK_MAX_INPUT_BYTES,
+    cwd: processCwd(),
+    handler: async ({ invocation }) => {
+      // The hook line names the event, the codec encodes for the payload's: they must agree
+      // before anything is synced, or the answer could not be delivered afterwards.
+      const got = invocation.event.nativeName;
+      if (got !== expected) {
+        throw new AgentRuntimeError("HOOK_INPUT_INVALID", "handler", `hook ${event} expects a ${expected} payload, got ${JSON.stringify(got)}`);
+      }
+      let out: HookOutput;
+      try {
+        out = await runHook(event, invocation.native.input, hookContext(harness));
+      } catch (err) {
+        out = setupFailed(err);
+      }
+      return hookEffects(out, event);
+    },
+  });
+}
+
+/** `skilletor hook <event> [claude-code|codex|hermes]`: run the hook on the host's stdin JSON,
+ *  print its answer, always exit 0. The host is internal (the hooks files, spec §14.8; the Hermes
+ *  plugin, spec §16.4); none, `claude-code` or any other value is Claude Code's behavior. Claude
+ *  Code's and Codex's events go through the SDK codecs (`runHostHook`). Hermes, for which the SDK
+ *  has no codec, `__sync-background`, which reads no payload, and an event no host has keep
+ *  skilletor's own I/O: stdin read to its end, malformed input ignored, the answer as one JSON
+ *  line. Never rejects: a throw in its own setup (`homedir()`, k164) is the one warning line. */
 async function runHookCommand(args: string[]): Promise<number> {
   try {
     const event = args[0];
     const harness = hookHost(args);
     if (!event) return 0; // nothing to do, never disturb the session
+    // Codex has no CwdChanged, and its codec no rules for one: that pair stays on the path below.
+    if (Object.hasOwn(HOST_EVENTS, event) && harness !== "hermes" && !(harness === "codex" && event === "cwd-changed")) {
+      return await runHostHook(event, harness);
+    }
     let input: HookInput = {};
     try {
       const raw = await readStdin();
@@ -405,22 +489,12 @@ async function runHookCommand(args: string[]): Promise<number> {
     } catch {
       // ignore malformed hook input
     }
-    const home = os.homedir();
-    // Unset under Codex: runHook then takes the git top level of input.cwd (spec §14.5).
-    const projectDir = process.env.SKILLETOR_PROJECT_DIR || process.env.CLAUDE_PROJECT_DIR || undefined;
-    const ctx: HookContext = {
-      home,
-      projectDir,
-      stateRoot: join(claudeConfigDirOf(home), "skilletor"),
-      binPath: fileURLToPath(import.meta.url),
-    };
-    if (harness === "codex" || harness === "hermes") ctx.harness = harness;
-    const out = await runHook(event, input, ctx);
+    const out = await runHook(event, input, hookContext(harness));
     if (out.systemMessage || out.hookSpecificOutput) {
       process.stdout.write(JSON.stringify(out) + "\n");
     }
   } catch (err) {
-    process.stdout.write(JSON.stringify({ systemMessage: displaySafe(`skilletor: ${(err as Error).message}`) }) + "\n");
+    process.stdout.write(JSON.stringify(setupFailed(err)) + "\n");
   }
   return 0;
 }

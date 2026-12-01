@@ -13,6 +13,6 @@
       "tree": true
     },
     { "id": "background", "op": "cli", "argv": ["hook", "__sync-background"], "env": { "CLAUDE_CONFIG_DIR": "${HOME}/bare", "SKILLETOR_PROJECT_DIR": "${TMP}/cwd" } },
-    { "id": "prompt", "op": "cli", "argv": ["hook", "user-prompt-submit"], "env": { "CLAUDE_CONFIG_DIR": "${HOME}/bare" }, "stdin": {}, "tree": true }
+    { "id": "prompt", "op": "cli", "argv": ["hook", "user-prompt-submit"], "env": { "CLAUDE_CONFIG_DIR": "${HOME}/bare" }, "stdin": { "hook_event_name": "UserPromptSubmit" }, "tree": true }
   ]
 }

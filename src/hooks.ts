@@ -20,6 +20,7 @@
 // next tool call finds the items there. Codex and Hermes have no such events; there
 // UserPromptSubmit (host `codex` or `hermes`) does the same first, awaited, when the session's
 // cwd is not the one its hook last looked at (k149).
+import type { ContextPlacement, HookEffect } from "@getty/agent-bun-runtime";
 import { execFileSync, spawn, type SpawnOptions } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve as resolvePath } from "node:path";
@@ -55,6 +56,31 @@ export interface HookContext extends EngineContext {
   binPath?: string;
   /** The harness whose hooks file ran the hook (`hook <event> <host>`); unset = Claude Code. */
   harness?: Harness;
+}
+
+/** The host events skilletor's hook lines run (`hook <event> <host>`), by their host name
+ *  (`hook_event_name`), and where each one's context reaches the model; CwdChanged takes none. */
+export const HOST_EVENTS: Readonly<Record<string, { name: string; placement?: ContextPlacement }>> = {
+  "session-start": { name: "SessionStart", placement: "session-start-input" },
+  "user-prompt-submit": { name: "UserPromptSubmit", placement: "prompt-input" },
+  "post-tool-use": { name: "PostToolUse", placement: "tool-result" },
+  "cwd-changed": { name: "CwdChanged" },
+};
+
+/**
+ * A hook's answer as the effects the SDK codecs of @getty/agent-bun-runtime encode for Claude
+ * Code and Codex (k280): the line for the user (`notify-user`, the host's `systemMessage`), the
+ * context for the model (`add-context`, `hookSpecificOutput.additionalContext`) at the event's
+ * placement, or `no-decision` – nothing on stdout – when there is neither. An event without a
+ * placement gets no context: `cwdChanged` returns none.
+ */
+export function hookEffects(out: HookOutput, event: string): HookEffect | HookEffect[] {
+  const effects: HookEffect[] = [];
+  if (out.systemMessage) effects.push({ kind: "notify-user", text: out.systemMessage });
+  const context = out.hookSpecificOutput?.additionalContext;
+  const placement = HOST_EVENTS[event]?.placement;
+  if (context && placement) effects.push({ kind: "add-context", text: context, audience: "model", placement });
+  return effects.length ? effects : { kind: "no-decision" };
 }
 
 /** Valid hook input is a JSON object, never null, a scalar or an array. */

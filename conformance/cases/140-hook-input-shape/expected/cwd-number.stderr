@@ -1,0 +1,1 @@
+agent-bun-runtime: HOOK_INPUT_INVALID: Claude Code SessionStart input: cwd is a number, expected a string
