@@ -122,6 +122,21 @@ async function holder(m: Machine, args = ["sync"], input = "") {
   return run;
 }
 
+/** Stop the holder with `signal` as a stop of its process group that reaches it first, and wait
+ *  for its end. A group stop reaches the holder's git as well, in no order a test can rely on: a
+ *  git that dies first fails the fetch, and a holder whose own stop is delivered a few
+ *  milliseconds later (seen on macOS under load, k291) has by then released the lock the plain
+ *  way and exited 0 – another run than the one these tests assert. So the holder gets the stop
+ *  alone, and the rest of its group ends once it is gone. */
+async function stopped(run: { child: ChildProcess; exit: Promise<[number | null, NodeJS.Signals | null]> }, signal: NodeJS.Signals) {
+  process.kill(run.child.pid!, signal);
+  try {
+    return await ended(run);
+  } finally {
+    killGroup(run.child);
+  }
+}
+
 /** Wait for the stopped CLI; the group is killed should it outlive 10 s. */
 async function ended(run: { child: ChildProcess; exit: Promise<[number | null, NodeJS.Signals | null]> }) {
   const guard = setTimeout(() => killGroup(run.child), 10_000);
@@ -139,8 +154,7 @@ for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
     const m = machine();
     try {
       const run = await holder(m);
-      process.kill(-run.child.pid!, signal);
-      const [code, got] = await ended(run);
+      const [code, got] = await stopped(run, signal);
       assert.deepEqual({ code, signal: got }, { code: null, signal }, "ended by the signal");
       assert.equal(existsSync(join(m.state, "sync.lock")), false, "the lock released");
       assert.deepEqual(leftovers(m), [], "nothing left beside it");
@@ -151,14 +165,14 @@ for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
 }
 
 test("k251: a SessionStart cancelled as Claude Code cancels it releases the lock and says nothing", { skip: POSIX_ONLY }, async () => {
-  // Asserts: the reported case – a SessionStart whose sync holds the lock, SIGTERM to its process
-  // group – leaves no lock and prints no hook output: the session no longer waits for one.
+  // Asserts: the reported case – a SessionStart whose sync holds the lock, stopped by the SIGTERM
+  // Claude Code sends its process group – leaves no lock and prints no hook output: the session
+  // no longer waits for one.
   const m = machine();
   try {
     const input = JSON.stringify({ hook_event_name: "SessionStart", session_id: "k251", cwd: m.cwd, source: "startup" });
     const run = await holder(m, ["hook", "session-start"], input);
-    process.kill(-run.child.pid!, "SIGTERM");
-    const [code, signal] = await ended(run);
+    const [code, signal] = await stopped(run, "SIGTERM");
     assert.deepEqual({ code, signal }, { code: null, signal: "SIGTERM" });
     assert.equal(existsSync(join(m.state, "sync.lock")), false, "the lock released");
     assert.equal(run.stdout(), "");
