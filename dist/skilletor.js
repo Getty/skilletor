@@ -5780,7 +5780,8 @@ var PLACEMENTS = [
   "session-start-input",
   "subagent-input",
   "prompt-input",
-  "tool-result"
+  "tool-result",
+  "tool-batch-result"
 ];
 var DECISIONS = ["allow", "deny", "ask"];
 var FIELDS = {
@@ -5788,7 +5789,8 @@ var FIELDS = {
   "add-context": ["kind", "text", "audience", "placement"],
   "tool-permission": ["kind", "decision", "reason"],
   "tool-input": ["kind", "input"],
-  "notify-user": ["kind", "text"]
+  "notify-user": ["kind", "text"],
+  "compaction-instructions": ["kind", "text"]
 };
 function invalid(message) {
   return new AgentRuntimeError("HOOK_EFFECT_INVALID", "effect", message);
@@ -5830,6 +5832,9 @@ function validateEffect(value) {
   }
   if (kind === "notify-user" && (typeof effect.text !== "string" || effect.text === "")) {
     throw invalid("notify-user needs a non-empty string text");
+  }
+  if (kind === "compaction-instructions" && (typeof effect.text !== "string" || effect.text === "")) {
+    throw invalid("compaction-instructions needs a non-empty string text");
   }
   if (kind === "tool-permission") {
     if (typeof effect.decision !== "string")
@@ -6116,7 +6121,13 @@ var EVENTS = {
     placement: "tool-result",
     tool: true
   },
-  CwdChanged: {}
+  CwdChanged: {},
+  PreCompact: {
+    instructions: true
+  },
+  PostToolBatch: {
+    placement: "tool-batch-result"
+  }
 };
 var HOST = { kind: "claude-code", surface: "command-hook" };
 function isClaudeCodeEvent(name) {
@@ -6177,6 +6188,8 @@ var claudeCode = defineCodec("claude-code", {
     if (!isClaudeCodeEvent(event)) {
       throw unsupported2(`the Claude Code codec has no rules for event ${JSON.stringify(event)}: only no-decision`);
     }
+    if (EVENTS[event].instructions === true)
+      return encodeInstructions(event, effects);
     let systemMessage;
     let additionalContext;
     let permission;
@@ -6207,6 +6220,8 @@ var claudeCode = defineCodec("claude-code", {
             throw unsupported2(`Claude Code ${event} cannot deliver tool-input`);
           updatedInput = effect.input;
           break;
+        case "compaction-instructions":
+          throw unsupported2(`Claude Code ${event} cannot deliver compaction-instructions, only PreCompact`);
         default: {
           const kind = effect.kind;
           throw unsupported2(`Claude Code ${event} cannot deliver effect ${JSON.stringify(kind)} in this list`);
@@ -6237,6 +6252,26 @@ var claudeCode = defineCodec("claude-code", {
 `;
   }
 });
+function encodeInstructions(event, effects) {
+  for (const effect of effects) {
+    if (effect.kind === "compaction-instructions")
+      continue;
+    throw unsupported2(`Claude Code ${event} cannot deliver effect ${JSON.stringify(effect.kind)}: its stdout is plain text for the compaction summary, where hook JSON lands verbatim, and only compaction-instructions, alone, encodes`);
+  }
+  const effect = effects[0];
+  if (effects.length !== 1 || effect?.kind !== "compaction-instructions") {
+    throw unsupported2(`Claude Code ${event} cannot deliver compaction-instructions beside another effect`);
+  }
+  const trimmed = effect.text.trim();
+  if (trimmed === "") {
+    throw unsupported2(`Claude Code ${event} cannot deliver compaction-instructions that are only white space: Claude Code drops them`);
+  }
+  if (trimmed.startsWith("{")) {
+    throw unsupported2(`Claude Code ${event} cannot deliver compaction-instructions that start with "{": Claude Code may read such stdout as hook JSON`);
+  }
+  return `${effect.text}
+`;
+}
 
 // node_modules/@getty/agent-bun-runtime/dist/codex.js
 var EVENTS2 = {

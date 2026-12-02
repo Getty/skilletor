@@ -21,7 +21,7 @@ Revision history for skilletor and Skilletor, its Perl distribution
     `--scope project`, `--json` and `--name=value` (agent-bun-runtime
     0.2.0), never a lone `-`. Skilletor's own tests do not run an option
     through the .ps1 yet.
-  - Starters: from agent-bun-runtime v0.2.0 (darwin targets, a .cmd
+  - Starters: from agent-bun-runtime v0.2.1, unchanged since v0.2.0 (darwin targets, a .cmd
     polyglot). Bun gets no transpiler cache in the user's cache dir, the
     background sync included.
   - Codex: the hook lines changed, so trust them again in /hooks. Hooks name
@@ -49,7 +49,7 @@ Revision history for skilletor and Skilletor, its Perl distribution
   - Add: the tarball probe of `add` fetches in-process. The background sync
     under Bun starts without the project's bunfig.toml and .env.
   - Hooks: Claude Code's and Codex's hooks read their input and write their
-    answer through the SDK of agent-bun-runtime 0.2.0, bundled. A stdin that
+    answer through the SDK of agent-bun-runtime 0.2.1, bundled. A stdin that
     is not the host's payload (empty, not JSON, no hook_event_name, another
     event's payload, over 16 MiB) no longer runs the hook: exit 0, no
     output, one `agent-bun-runtime: HOOK_INPUT_INVALID:` line on stderr.
