@@ -8,7 +8,7 @@
         "nunjucks": "^3.2.4",
       },
       "devDependencies": {
-        "@getty/agent-bun-runtime": "0.2.0",
+        "@getty/agent-bun-runtime": "0.2.1",
         "@types/node": "^26.6.2",
         "@types/nunjucks": "^3.2.6",
         "smol-toml": "^1.9.0",
@@ -17,7 +17,7 @@
     },
   },
   "packages": {
-    "@getty/agent-bun-runtime": ["@getty/agent-bun-runtime@0.2.0", "", {}, "sha512-NgnUdjN4AmJ284aZZmqzw6PPbd8gvDRSo4vqUOUrzAILDs+NiO7pqe4ObQczZPT73BglcnFOC7Vc+59RiD777g=="],
+    "@getty/agent-bun-runtime": ["@getty/agent-bun-runtime@0.2.1", "", {}, "sha512-AuW68zVBCkQrorLKiOH+k9eSpy/mgY0dZsOKLue5MB6W8yNQCOwEF4iKB+Bb6BGAvAqXc/APWwKOa8BW5XhM1w=="],
 
     "@types/node": ["@types/node@26.6.2", "", { "dependencies": { "undici-types": "~8.9.0" } }, "sha512-X1P21scMv4zGKLYqjdGjaKa7COa0RKVYYZZN/NfvLQ1JegxFhdhpZG/Lyn8AXx6CDUavKAd11v6BvfpkDByK8g=="],
 
