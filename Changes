@@ -1,6 +1,8 @@
 Revision history for skilletor and Skilletor, its Perl distribution
 
 {{$NEXT}}
+
+0.9.0     2026-12-03 05:10:49Z
   - Runtime: skilletor runs on Bun, pinned to 1.4.5, started through the
     getty-bun starters (bootstrap/getty-bun.sh, .ps1 and .cmd) from
     agent-bun-runtime. The first start after an install or update downloads
