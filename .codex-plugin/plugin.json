@@ -1,6 +1,6 @@
 {
   "name": "skilletor",
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0-rc.3",
   "description": "Remote skills, agents and rules for Codex, Claude Code and Hermes Agent — declared once in skilletor.json, synced on every session, templated per project. For Codex: skills in .agents/skills, agents as agent-role TOML, rules injected at session start by the hook.",
   "author": {
     "name": "Torsten Raudssus",

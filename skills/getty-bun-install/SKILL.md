@@ -30,7 +30,7 @@ In the plugin's `.claude/skilletor.json` (project scope):
   "sources": {
     "agent-bun-runtime": {
       "git": "https://github.com/Getty/agent-bun-runtime",
-      "ref": "v0.3.0-rc.1",
+      "ref": "v0.3.0-rc.2",
       "path": "skills"
     }
   },
