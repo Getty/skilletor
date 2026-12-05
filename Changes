@@ -1,6 +1,18 @@
 Revision history for skilletor and Skilletor, its Perl distribution
 
 {{$NEXT}}
+  - Runtime: @getty/agent-bun-runtime 0.3.0-rc.1. The getty-bun starters
+    (bootstrap/getty-bun.sh, .ps1, .cmd) are re-rendered from v0.3.0-rc.1: they
+    keep the user's BUN_OPTIONS, NODE_PATH and the rest as GETTY_BUN_ORIG_*
+    for the host processes the entry starts later (ADR 0014).
+  - Bundles: bundles/<name>.yaml is read by the SDK's YAML (Bun.YAML, strict:
+    duplicate keys, anchors, aliases, tags, several documents and `? key` are
+    still refused) in place of skilletor's own subset parser. Errors name line
+    and column; a bundle that is no mapping is refused. Agent-file frontmatter
+    keeps the subset parser, which tells 1 from 1.0 for the Codex TOML.
+  - Tests: the SDK's conformance suite (@getty/agent-bun-runtime/testing) runs
+    against the hook entry for Claude Code and Codex, through the starter; CI
+    on Windows runs it under PowerShell 7 as well.
 
 0.9.0     2026-12-03 05:10:49Z
   - Runtime: skilletor runs on Bun, pinned to 1.4.5, started through the

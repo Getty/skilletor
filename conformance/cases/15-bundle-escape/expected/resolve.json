@@ -36,7 +36,7 @@
       ],
       "trustRequests": [],
       "warnings": [
-        "bundle:bad@shared: bundle bad: bundles/bad.yaml: line 1: bad \\U escape; its installed items are kept"
+        "bundle:bad@shared: bundle bad: bundles/bad.yaml: line 1, column 14: Unexpected character; its installed items are kept"
       ]
     }
   ]

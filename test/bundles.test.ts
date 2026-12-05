@@ -63,6 +63,31 @@ test("parseBundle errors: parse error, unknown key, no description, bad shapes",
   for (const [text, re] of bad) assert.throws(() => parseBundle(text), (e: unknown) => e instanceof BundleError && re.test((e as Error).message), text);
 });
 
+// The strict rules of @getty/agent-bun-runtime/config keep the refusals of the old subset parser.
+test("parseBundle: strict YAML refuses what Bun's parser would take quietly", () => {
+  const bad: [string, RegExp][] = [
+    ["description: D\ndescription: E\n", /duplicate key "description"/],
+    ["description: D\nvars:\n  a: 1\n  a: 2\n", /duplicate key "a"/],
+    ["description: D\nskills: &s [x]\nrules: *s\n", /anchors/],
+    ["description: D\nvars: {<<: *b}\n", /anchors|alias/],
+    ["description: D\nskills: !!seq [x]\n", /tags/],
+    ["description: D\n---\ndescription: E\n", /more than one document/],
+    ["description: D\n? skills\n: [x]\n", /explicit keys/],
+    ["description: D\nskills: [x\n", /./],
+    ["- a\n- b\n", /must be a mapping/],
+    ["just text\n", /must be a mapping/],
+  ];
+  for (const [text, re] of bad) assert.throws(() => parseBundle(text), (e: unknown) => e instanceof BundleError && re.test((e as Error).message), text);
+});
+
+test("parseBundle: an empty file is a mapping without a description; CRLF and a BOM are read", () => {
+  assert.throws(() => parseBundle(""), /description is required/);
+  assert.throws(() => parseBundle("# only a comment\n"), /description is required/);
+  const def = parseBundle("\ufeffdescription: D\r\nskills:\r\n  - a\r\nvars:\r\n  v: \"5.40\"\r\n  n: 1.0\r\n");
+  assert.deepEqual(def.items, [{ type: "skill", entry: "a" }]);
+  assert.deepEqual(def.vars, { v: "5.40", n: 1 });
+});
+
 test("parseBundle: name@<spec> entries are kept apart; a spec that needs a probe or is local is an error", () => {
   const def = parseBundle("description: D\nskills: [foo@Getty, \"perl-*@gitlab.com/peter\", x@https://h.example/s.tar.gz]\n");
   assert.deepEqual(def.items, []);

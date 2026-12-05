@@ -7,7 +7,7 @@
 // reads no config file and knows nothing about rendering or the target filesystem.
 // An entry's address is checked as config load checks a source (k115).
 import { ConfigError, sourceFields, type ItemType } from "./config.ts";
-import { FrontmatterError, parseYamlDocument, YamlFloat, type YamlValue } from "./frontmatter.ts";
+import { ConfigError as YamlConfigError, parseYaml } from "@getty/agent-bun-runtime/config";
 import { resolveSpec, SpecError } from "./spec.ts";
 import type { Catalog } from "./catalog.ts";
 
@@ -82,9 +82,8 @@ const noProbe = (): never => {
   throw new SpecError("probe");
 };
 
-/** A YAML value as plain JSON-like data (floats become numbers). */
-function plain(v: YamlValue): unknown {
-  if (v instanceof YamlFloat) return v.value;
+/** A parsed YAML value copied as plain data: own properties only, whatever the key. */
+function plain(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(plain);
   if (v !== null && typeof v === "object") {
     return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x)]));
@@ -92,7 +91,7 @@ function plain(v: YamlValue): unknown {
   return v;
 }
 
-function stringList(value: YamlValue | undefined, key: string): string[] {
+function stringList(value: unknown, key: string): string[] {
   if (value === undefined || value === null) return [];
   if (!Array.isArray(value)) throw new BundleError(`${key} must be a list`);
   return value.map((v) => {
@@ -143,13 +142,18 @@ function foreignEntry(type: ItemType, entry: string, key: string): ForeignEntry 
 
 /** Parse and validate one bundle file (spec §15.1). Throws a BundleError. */
 export function parseBundle(text: string): BundleDef {
-  let data: Record<string, YamlValue>;
+  let parsed: unknown;
   try {
-    data = parseYamlDocument(text);
+    // Strict: a repeated key, an anchor, alias or merge key, a tag, a second document and an
+    // explicit `? key` are refused, as the subset parser refused them (spec §15.1).
+    parsed = parseYaml(text, { strict: true });
   } catch (err) {
-    if (err instanceof FrontmatterError) throw new BundleError(err.message);
+    if (err instanceof YamlConfigError) throw new BundleError(err.message);
     throw err;
   }
+  if (parsed === null || parsed === undefined) parsed = {};
+  if (typeof parsed !== "object" || Array.isArray(parsed)) throw new BundleError("a bundle file must be a mapping");
+  const data = parsed as Record<string, unknown>;
   for (const key of Object.keys(data)) {
     if (!KEYS.has(key)) throw new BundleError(`unknown key "${key}" (allowed: ${[...KEYS].join(", ")})`);
   }
@@ -170,7 +174,7 @@ export function parseBundle(text: string): BundleDef {
   }
   const vars = data.vars;
   if (vars !== undefined && vars !== null) {
-    if (typeof vars !== "object" || Array.isArray(vars) || vars instanceof YamlFloat) {
+    if (typeof vars !== "object" || Array.isArray(vars)) {
       throw new BundleError("vars must be a mapping");
     }
     def.vars = plain(vars) as Record<string, unknown>;

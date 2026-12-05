@@ -5907,8 +5907,8 @@ function inputError(message, cause) {
 }
 async function readJsonObject(stream, options = {}) {
   const maxBytes = options.maxBytes ?? DEFAULT_MAX_INPUT_BYTES;
-  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) {
-    throw new RangeError(`maxBytes must be a positive integer, got ${maxBytes}`);
+  if (maxBytes !== Number.POSITIVE_INFINITY && (!Number.isSafeInteger(maxBytes) || maxBytes < 1)) {
+    throw new RangeError(`maxBytes must be a positive integer or Infinity, got ${maxBytes}`);
   }
   const reader = stream.getReader();
   try {
@@ -7353,418 +7353,419 @@ function removeBundleEntries(path, name, source) {
   return removed;
 }
 
-// src/frontmatter.ts
-class FrontmatterError extends Error {
-  name = "FrontmatterError";
-}
-
-class YamlFloat {
-  value;
-  constructor(value) {
-    this.value = value;
+// node_modules/@getty/agent-bun-runtime/dist/yaml.js
+class ConfigError2 extends AgentRuntimeError {
+  name = "ConfigError";
+  file;
+  line;
+  column;
+  path;
+  reason;
+  constructor(code, reason, where = {}, options) {
+    super(code, "config", `${place(where)}${reason}`, options);
+    this.reason = reason;
+    if (where.file !== undefined)
+      this.file = where.file;
+    if (where.line !== undefined)
+      this.line = where.line;
+    if (where.column !== undefined)
+      this.column = where.column;
+    if (where.path !== undefined)
+      this.path = where.path;
   }
 }
-function setOwn(record, key, value) {
-  Object.defineProperty(record, key, { value, writable: true, enumerable: true, configurable: true });
+function place(where) {
+  let at = "";
+  if (where.file !== undefined) {
+    at = where.file;
+    if (where.line !== undefined)
+      at += `:${where.line}${where.column !== undefined ? `:${where.column}` : ""}`;
+  } else if (where.line !== undefined) {
+    at = `line ${where.line}${where.column !== undefined ? `, column ${where.column}` : ""}`;
+  }
+  if (where.path !== undefined)
+    at += `${at === "" ? "" : " "}${where.path}`;
+  return at === "" ? "" : `${at}: `;
 }
-var OPEN = /^---[ \t]*\r?\n/;
-var CLOSE = /^---[ \t]*(?:\r?\n|$)/gm;
-function splitFrontmatter(text) {
-  const open = OPEN.exec(text);
-  if (!open)
-    return { data: {}, body: text };
-  CLOSE.lastIndex = open[0].length;
-  const close = CLOSE.exec(text);
-  if (!close)
-    throw new FrontmatterError("frontmatter: no closing --- line");
-  const yaml = text.slice(open[0].length, close.index);
-  const body = text.slice(close.index + close[0].length).replace(/^(?:[ \t]*\r?\n)+/, "");
-  return { data: parseYaml(yaml, 2, "frontmatter line"), body };
-}
-function parseYamlDocument(text) {
-  return parseYaml(text, 1, "line");
-}
-function fail(line, message) {
-  throw new FrontmatterError(`${line?.label ?? "line"} ${line?.no ?? "?"}: ${message}`);
-}
-function indentOf(line) {
-  const m = /^[ \t]*/.exec(line.raw)[0];
-  if (m.includes("\t"))
-    fail(line, "tabs are not allowed in indentation");
-  return m.length;
-}
-function skippable(line) {
-  const t = line.raw.trim();
-  return t === "" || t.startsWith("#");
-}
-function isSeqItem(text) {
-  return text === "-" || text.startsWith("- ");
-}
-var KEY_RE = /^(?:"((?:[^"\\]|\\.)*)"|'((?:[^']|'')*)'|([^\s"'#&*!|>[\]{},?:-][^:#]*?))[ \t]*:(?:[ \t]+(.*))?$/;
-function parseYaml(yaml, firstLine, label) {
-  const lines = yaml.split(/\r?\n/).map((raw, i) => ({ no: i + firstLine, raw, label }));
-  const p = new Parser(lines);
-  const [value, pos] = p.mapping(0, 0);
-  if (pos < lines.length)
-    fail(lines[pos], "unexpected content");
+var LOCATE_MAX_LINES = 2000;
+function parseYaml(text, options = {}) {
+  const source = normalize(text);
+  const rules = strictRules(options.strict);
+  let value;
+  try {
+    value = Bun.YAML.parse(source);
+  } catch (error) {
+    const reason = errorReason(error);
+    const at = locateSyntaxError(source);
+    throw new ConfigError2("CONFIG_INVALID", reason, { file: options.file, ...at }, { cause: error });
+  }
+  if (rules !== undefined) {
+    const hit = scanStrict(source, rules);
+    if (hit !== undefined) {
+      throw new ConfigError2("CONFIG_INVALID", hit.message, { file: options.file, ...hit.at });
+    }
+  }
   return value;
 }
+function normalize(text) {
+  return (text.charCodeAt(0) === 65279 ? text.slice(1) : text).replace(/\r\n?/g, `
+`);
+}
+function errorReason(error) {
+  const message = error instanceof Error ? error.message : String(error);
+  return message.replace(/^YAML Parse error:\s*/, "").replace(/\s+/g, " ").trim() || "invalid YAML";
+}
+function parses(text) {
+  try {
+    Bun.YAML.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+function locateSyntaxError(text) {
+  const lines = text.split(`
+`);
+  if (lines[lines.length - 1] === "")
+    lines.pop();
+  if (lines.length === 0 || lines.length > LOCATE_MAX_LINES)
+    return {};
+  let good = lines.length - 1;
+  while (good > 0 && !parses(lines.slice(0, good).join(`
+`)))
+    good--;
+  const head = good === 0 ? "" : `${lines.slice(0, good).join(`
+`)}
+`;
+  const failing = lines[good];
+  let column = failing.length;
+  while (column > 0 && !parses(head + failing.slice(0, column)))
+    column--;
+  return { line: good + 1, column: column + 1 };
+}
+function strictRules(strict) {
+  if (strict === undefined || strict === false)
+    return;
+  const all = { duplicateKeys: true, anchors: true, tags: true, multiDocument: true, complexKeys: true };
+  if (strict === true)
+    return all;
+  return {
+    duplicateKeys: strict.duplicateKeys === true,
+    anchors: strict.anchors === true,
+    tags: strict.tags === true,
+    multiDocument: strict.multiDocument === true,
+    complexKeys: strict.complexKeys === true
+  };
+}
 
-class Parser {
-  lines;
-  constructor(lines) {
-    this.lines = lines;
+class Stop {
+  hit;
+  constructor(hit) {
+    this.hit = hit;
   }
-  nextContent(pos) {
-    while (pos < this.lines.length && skippable(this.lines[pos]))
-      pos++;
-    return pos;
+}
+function scanStrict(text, rules) {
+  try {
+    new StrictScanner(text, rules).run();
+  } catch (stop) {
+    if (stop instanceof Stop)
+      return stop.hit;
+    throw stop;
   }
-  mapping(start, indent) {
-    const obj = {};
-    let pos = start;
-    for (;; ) {
-      pos = this.nextContent(pos);
-      if (pos >= this.lines.length)
-        break;
-      const line = this.lines[pos];
-      const ind = indentOf(line);
-      if (ind < indent)
-        break;
-      if (ind > indent)
-        fail(line, "unexpected indentation");
-      const text = line.raw.slice(ind);
-      if (isSeqItem(text))
-        fail(line, "unexpected sequence item");
-      const m = KEY_RE.exec(text);
-      if (!m)
-        fail(line, "expected `key: value`");
-      const key = m[1] !== undefined ? unescapeDouble(m[1], line) : m[2] !== undefined ? m[2].replace(/''/g, "'") : m[3].trim();
-      if (Object.hasOwn(obj, key))
-        fail(line, `duplicate key "${key}"`);
-      const [value, next] = this.value(m[4] ?? "", pos + 1, indent, line);
-      setOwn(obj, key, value);
-      pos = next;
+  return;
+}
+
+class StrictScanner {
+  text;
+  rules;
+  starts = [0];
+  constructor(text, rules) {
+    this.text = text;
+    this.rules = rules;
+    for (let i = 0;i < text.length; i++)
+      if (text[i] === `
+`)
+        this.starts.push(i + 1);
+  }
+  at(offset) {
+    let lo = 0;
+    let hi = this.starts.length - 1;
+    while (lo < hi) {
+      const mid = lo + hi + 1 >> 1;
+      if (this.starts[mid] <= offset)
+        lo = mid;
+      else
+        hi = mid - 1;
     }
-    return [obj, pos];
+    return { line: lo + 1, column: offset - this.starts[lo] + 1 };
   }
-  value(rest, pos, indent, line) {
-    const r = rest.trim();
-    if (r.startsWith("|") || r.startsWith(">"))
-      return this.blockScalar(r, pos, indent, line);
-    if (r === "" || r.startsWith("#")) {
-      const q = this.nextContent(pos);
-      if (q >= this.lines.length)
-        return [null, q];
-      const next = this.lines[q];
-      const ind = indentOf(next);
-      const text = next.raw.slice(ind);
-      if (ind > indent)
-        return isSeqItem(text) ? this.sequence(q, ind) : this.mapping(q, ind);
-      if (ind === indent && isSeqItem(text))
-        return this.sequence(q, ind);
-      return [null, q];
-    }
-    const parts = [r];
-    let p = pos;
-    for (;; ) {
-      const q = this.nextContent(p);
-      if (q >= this.lines.length || indentOf(this.lines[q]) <= indent)
-        break;
-      parts.push(this.lines[q].raw.trim());
-      p = q + 1;
-    }
-    if (parts.length === 1)
-      return [inline(r, line), pos];
-    if (/^["'[{]/.test(r))
-      return [inline(parts.join(" "), line), p];
-    if (/^[&*!]/.test(r))
-      fail(line, "anchors, aliases and tags are not supported");
-    return [parts.map((s) => stripComment(s)).join(" "), p];
+  report(rule, offset, message) {
+    if (this.rules[rule])
+      throw new Stop({ message, at: this.at(offset) });
   }
-  sequence(start, indent) {
-    const arr = [];
-    let pos = start;
-    for (;; ) {
-      pos = this.nextContent(pos);
-      if (pos >= this.lines.length)
-        break;
-      const line = this.lines[pos];
-      const ind = indentOf(line);
-      if (ind < indent)
-        break;
-      if (ind > indent)
-        fail(line, "unexpected indentation in a sequence");
-      const text = line.raw.slice(ind);
-      if (!isSeqItem(text))
-        break;
-      const item = text.slice(1).trim();
-      if (item === "" || item.startsWith("#"))
-        fail(line, "nested blocks inside sequences are not supported");
-      if (KEY_RE.test(item))
-        fail(line, "mappings inside sequences are not supported");
-      if (/^[[{]/.test(item))
-        fail(line, "nested collections are not supported");
-      arr.push(inline(item, line));
-      pos++;
-    }
-    return [arr, pos];
+  lineOf(offset) {
+    return this.at(offset).line - 1;
   }
-  blockScalar(header, pos, indent, line) {
-    const h = /^([|>])([+-]?)([1-9]?)[ \t]*(?:#.*)?$/.exec(header);
-    if (!h)
-      fail(line, `unsupported block scalar header "${header}"`);
-    const folded = h[1] === ">";
-    const chomp = h[2];
-    let contentIndent = h[3] ? indent + Number(h[3]) : -1;
-    const collected = [];
-    let p = pos;
-    while (p < this.lines.length) {
-      const l = this.lines[p];
-      if (l.raw.trim() === "") {
-        collected.push(l);
-        p++;
+  lineEnd(i) {
+    return i + 1 < this.starts.length ? this.starts[i + 1] - 1 : this.text.length;
+  }
+  token(offset) {
+    const c = this.text[offset];
+    if (c === "&")
+      this.report("anchors", offset, "anchors are not allowed (strict)");
+    else if (c === "*")
+      this.report("anchors", offset, "aliases are not allowed (strict)");
+    else if (c === "!")
+      this.report("tags", offset, "tags are not allowed (strict)");
+  }
+  run() {
+    const { text } = this;
+    const scopes = [];
+    let skipAbove;
+    let sawContent = false;
+    let sawStart = false;
+    let ended = false;
+    let i = 0;
+    while (i < this.starts.length) {
+      const ls = this.starts[i];
+      const le = this.lineEnd(i);
+      const line = text.slice(ls, le);
+      const indent = /^ */.exec(line)[0].length;
+      const content = line.slice(indent);
+      if (skipAbove !== undefined) {
+        if (content.trim() === "" || indent > skipAbove) {
+          i++;
+          continue;
+        }
+        skipAbove = undefined;
+      }
+      if (content.trim() === "" || content.startsWith("#")) {
+        i++;
         continue;
       }
-      const ind = indentOf(l);
-      if (ind <= indent)
-        break;
-      if (contentIndent === -1)
-        contentIndent = ind;
-      if (ind < contentIndent)
-        fail(l, "block scalar line is less indented than its first line");
-      collected.push(l);
-      p++;
-    }
-    const texts = collected.map((l) => l.raw.trim() === "" ? "" : l.raw.slice(contentIndent));
-    let trailing = 0;
-    while (texts.length && texts[texts.length - 1] === "") {
-      texts.pop();
-      trailing++;
-    }
-    let body;
-    if (!folded) {
-      body = texts.join(`
-`);
-    } else {
-      body = "";
-      let pending = 0;
-      let first = true;
-      let prevMore = false;
-      for (const t of texts) {
-        if (t === "") {
-          pending++;
-          continue;
+      if (indent === 0 && !sawContent && !sawStart && line.startsWith("%")) {
+        i++;
+        continue;
+      }
+      if (indent === 0 && /^(---|\.\.\.)(?=\s|$)/.test(line)) {
+        if (line.startsWith("---")) {
+          if (sawContent || sawStart || ended)
+            this.report("multiDocument", ls, "more than one document (strict)");
+          sawStart = true;
+          const tail = line.slice(3);
+          const first = tail.search(/\S/);
+          if (first >= 0 && tail[first] !== "#") {
+            sawContent = true;
+            this.token(ls + 3 + first);
+          }
+        } else {
+          ended = true;
         }
-        const more = t.startsWith(" ") || t.startsWith("\t");
-        if (first)
-          body = t;
-        else if (pending > 0)
-          body += `
-`.repeat(pending) + t;
-        else if (more || prevMore)
-          body += `
-` + t;
-        else
-          body += " " + t;
-        first = false;
-        pending = 0;
-        prevMore = more;
+        scopes.length = 0;
+        i++;
+        continue;
+      }
+      if (ended)
+        this.report("multiDocument", ls + indent, "content after the end of the document (strict)");
+      sawContent = true;
+      while (scopes.length > 0 && scopes[scopes.length - 1].col > indent)
+        scopes.pop();
+      let col = indent;
+      let parent = indent;
+      for (;; ) {
+        const rest = line.slice(col);
+        if (rest !== "-" && !rest.startsWith("- "))
+          break;
+        parent = col;
+        col += 1;
+        while (line[col] === " ")
+          col++;
+        if (col >= line.length)
+          break;
+      }
+      const rest = line.slice(col);
+      if (rest === "" || rest.startsWith("#")) {
+        i++;
+        continue;
+      }
+      const base = ls + col;
+      this.token(base);
+      if (rest === "?" || rest.startsWith("? ")) {
+        this.report("complexKeys", base, "explicit keys (`? `) are not allowed (strict)");
+        i++;
+        continue;
+      }
+      let valueOffset = base;
+      let valueParent = parent;
+      const key = this.blockKey(rest);
+      if (key !== undefined) {
+        let scope = scopes[scopes.length - 1];
+        if (scope === undefined || scope.col < col) {
+          scope = { col, keys: new Set };
+          scopes.push(scope);
+        }
+        if (scope.keys.has(key.name))
+          this.report("duplicateKeys", base, `duplicate key "${key.name}" (strict)`);
+        scope.keys.add(key.name);
+        valueOffset = base + key.valueFrom;
+        valueParent = col;
+      }
+      const afterKey = key === undefined ? rest : rest.slice(key.valueFrom);
+      const lead = afterKey.search(/\S/);
+      if (lead < 0 || afterKey[lead] === "#") {
+        i++;
+        continue;
+      }
+      valueOffset += lead;
+      this.token(valueOffset);
+      while (text[valueOffset] === "&" || text[valueOffset] === "!") {
+        while (valueOffset < le && !/\s/.test(text[valueOffset]))
+          valueOffset++;
+        while (text[valueOffset] === " " || text[valueOffset] === "\t")
+          valueOffset++;
+      }
+      if (valueOffset >= le || text[valueOffset] === "#") {
+        i++;
+        continue;
+      }
+      const first = text[valueOffset];
+      if (first === "|" || first === ">") {
+        skipAbove = valueParent;
+        i++;
+      } else if (first === '"' || first === "'") {
+        const end = this.quoted(valueOffset);
+        i = Math.max(i, this.lineOf(Math.max(end - 1, 0))) + 1;
+      } else if (first === "[" || first === "{") {
+        const end = this.flow(valueOffset);
+        i = Math.max(i, this.lineOf(Math.max(end - 1, 0))) + 1;
+      } else {
+        skipAbove = valueParent;
+        i++;
       }
     }
-    if (chomp === "-")
-      return [body, p];
-    if (body === "" && chomp !== "+")
-      return ["", p];
-    return [body + `
-` + (chomp === "+" ? `
-`.repeat(trailing) : ""), p];
   }
-}
-function stripComment(s) {
-  const i = s.search(/(^|[ \t])#/);
-  return (i === -1 ? s : s.slice(0, i)).trim();
-}
-function typedPlain(s) {
-  if (s === "" || s === "~" || /^(null|Null|NULL)$/.test(s))
-    return null;
-  if (/^(true|True|TRUE)$/.test(s))
-    return true;
-  if (/^(false|False|FALSE)$/.test(s))
-    return false;
-  if (/^[-+]?[0-9]+$/.test(s)) {
-    const n = Number(s);
-    return Number.isSafeInteger(n) ? n : s;
-  }
-  if (/^[-+]?(\.[0-9]+|[0-9]+\.[0-9]*|[0-9]+(?=[eE]))([eE][-+]?[0-9]+)?$/.test(s))
-    return new YamlFloat(Number(s));
-  return s;
-}
-var ESCAPES = {
-  "0": "\x00",
-  a: "\x07",
-  b: "\b",
-  t: "\t",
-  "\t": "\t",
-  n: `
-`,
-  v: "\v",
-  f: "\f",
-  r: "\r",
-  e: "\x1B",
-  " ": " ",
-  '"': '"',
-  "/": "/",
-  "\\": "\\",
-  N: "\x85",
-  _: "\xA0",
-  L: "\u2028",
-  P: "\u2029"
-};
-function unescapeDouble(s, line) {
-  let out = "";
-  for (let i = 0;i < s.length; i++) {
-    const ch = s[i];
-    if (ch !== "\\") {
-      out += ch;
-      continue;
-    }
-    const e = s[++i];
-    if (e === undefined)
-      fail(line, "dangling backslash in a double-quoted string");
-    const hexLen = e === "x" ? 2 : e === "u" ? 4 : e === "U" ? 8 : 0;
-    if (hexLen) {
-      const hex = s.slice(i + 1, i + 1 + hexLen);
-      if (!new RegExp(`^[0-9a-fA-F]{${hexLen}}$`).test(hex))
-        fail(line, `bad \\${e} escape`);
-      const cp = parseInt(hex, 16);
-      if (cp > 1114111)
-        fail(line, `bad \\${e} escape`);
-      out += String.fromCodePoint(cp);
-      i += hexLen;
-    } else if (e in ESCAPES) {
-      out += ESCAPES[e];
-    } else {
-      fail(line, `unknown escape \\${e}`);
-    }
-  }
-  return out;
-}
-function quoted(s, i, line) {
-  const q = s[i];
-  let j = i + 1;
-  if (q === "'") {
-    let out = "";
-    for (;; ) {
-      if (j >= s.length)
-        fail(line, "unterminated single-quoted string");
-      if (s[j] === "'") {
-        if (s[j + 1] === "'") {
-          out += "'";
+  blockKey(rest) {
+    const q = rest[0];
+    if (q === '"' || q === "'") {
+      let j = 1;
+      while (j < rest.length) {
+        if (q === '"' && rest[j] === "\\")
           j += 2;
-          continue;
-        }
-        return [out, j + 1];
+        else if (q === "'" && rest[j] === "'" && rest[j + 1] === "'")
+          j += 2;
+        else if (rest[j] === q)
+          break;
+        else
+          j++;
       }
-      out += s[j++];
+      if (j >= rest.length)
+        return;
+      let k = j + 1;
+      while (rest[k] === " " || rest[k] === "\t")
+        k++;
+      if (rest[k] !== ":" || k + 1 < rest.length && !/\s/.test(rest[k + 1]))
+        return;
+      return { name: unquote(rest.slice(0, j + 1)), valueFrom: k + 1 };
     }
+    if (q === "[" || q === "{")
+      return;
+    const colon = rest.search(/:(?:\s|$)/);
+    if (colon < 0)
+      return;
+    const comment = rest.search(/(?:^|\s)#/);
+    if (comment >= 0 && comment < colon)
+      return;
+    return { name: rest.slice(0, colon).trim(), valueFrom: colon + 1 };
   }
-  for (;; ) {
-    if (j >= s.length)
-      fail(line, "unterminated double-quoted string");
-    if (s[j] === "\\") {
-      j += 2;
-      continue;
-    }
-    if (s[j] === '"')
-      return [unescapeDouble(s.slice(i + 1, j), line), j + 1];
-    j++;
-  }
-}
-function assertEnd(s, i, line) {
-  const rest = s.slice(i).trim();
-  if (rest !== "" && !rest.startsWith("#"))
-    fail(line, `unexpected text after a value: "${rest}"`);
-}
-function flowScalar(s, i, closer, line) {
-  while (s[i] === " " || s[i] === "\t")
-    i++;
-  if (s[i] === '"' || s[i] === "'") {
-    const [v, j] = quoted(s, i, line);
-    return [v, j];
-  }
-  if (s[i] === "[" || s[i] === "{")
-    fail(line, "nested collections are not supported");
-  let j = i;
-  while (j < s.length && s[j] !== "," && s[j] !== closer)
-    j++;
-  return [typedPlain(s.slice(i, j).trim()), j];
-}
-function flowSeparator(s, j, closer, line) {
-  while (s[j] === " " || s[j] === "\t")
-    j++;
-  if (s[j] === ",")
-    return [false, j + 1];
-  if (s[j] === closer)
-    return [true, j + 1];
-  return fail(line, `expected "," or "${closer}"`);
-}
-function inline(value, line) {
-  const s = value.trim();
-  if (/^[&*!]/.test(s))
-    fail(line, "anchors, aliases and tags are not supported");
-  if (s.startsWith('"') || s.startsWith("'")) {
-    const [v, j] = quoted(s, 0, line);
-    assertEnd(s, j, line);
-    return v;
-  }
-  if (s.startsWith("[")) {
-    const arr = [];
-    let j = 1;
-    if (/^\[\s*\]/.test(s)) {
-      assertEnd(s, s.indexOf("]") + 1, line);
-      return arr;
-    }
-    for (;; ) {
-      const [v, k] = flowScalar(s, j, "]", line);
-      arr.push(v);
-      const [done, n] = flowSeparator(s, k, "]", line);
-      j = n;
-      if (done)
-        break;
-    }
-    assertEnd(s, j, line);
-    return arr;
-  }
-  if (s.startsWith("{")) {
-    const obj = {};
-    let j = 1;
-    if (/^\{\s*\}/.test(s)) {
-      assertEnd(s, s.indexOf("}") + 1, line);
-      return obj;
-    }
-    for (;; ) {
-      while (s[j] === " ")
+  quoted(offset) {
+    const { text } = this;
+    const q = text[offset];
+    let j = offset + 1;
+    while (j < text.length) {
+      if (q === '"' && text[j] === "\\")
+        j += 2;
+      else if (q === "'" && text[j] === "'" && text[j + 1] === "'")
+        j += 2;
+      else if (text[j] === q)
+        return j + 1;
+      else
         j++;
-      const colon = s.indexOf(":", j);
-      if (colon === -1)
-        fail(line, "expected `key: value` in a flow mapping");
-      const key = s.slice(j, colon).trim().replace(/^(["'])(.*)\1$/, "$2");
-      if (key === "" || /[,{}[\]]/.test(key))
-        fail(line, "bad key in a flow mapping");
-      const [v, k] = flowScalar(s, colon + 1, "}", line);
-      setOwn(obj, key, v);
-      const [done, n] = flowSeparator(s, k, "}", line);
-      j = n;
-      if (done)
-        break;
     }
-    assertEnd(s, j, line);
-    return obj;
+    return text.length;
   }
-  return typedPlain(stripComment(s));
+  flow(offset) {
+    const { text } = this;
+    const stack = [];
+    let o = offset;
+    while (o < text.length) {
+      const c = text[o];
+      const top = stack[stack.length - 1];
+      if (c === " " || c === "\t" || c === `
+`) {
+        o++;
+      } else if (c === "#" && (o === 0 || /\s/.test(text[o - 1]))) {
+        while (o < text.length && text[o] !== `
+`)
+          o++;
+      } else if (c === "[" || c === "{") {
+        stack.push({ kind: c, keys: new Set, key: true });
+        o++;
+      } else if (c === "]" || c === "}") {
+        stack.pop();
+        o++;
+        if (stack.length === 0)
+          return o;
+      } else if (c === ",") {
+        if (top !== undefined)
+          top.key = true;
+        o++;
+      } else if (c === ":") {
+        if (top !== undefined)
+          top.key = false;
+        o++;
+      } else if (c === "&" || c === "*" || c === "!") {
+        this.token(o);
+        while (o < text.length && !/[\s,[\]{}]/.test(text[o]))
+          o++;
+      } else {
+        const start = o;
+        let name;
+        if (c === '"' || c === "'") {
+          o = this.quoted(o);
+          name = unquote(text.slice(start, o));
+        } else {
+          while (o < text.length) {
+            const d = text[o];
+            if (d === "," || d === "[" || d === "]" || d === "{" || d === "}")
+              break;
+            if (d === ":" && (o + 1 >= text.length || /[\s,[\]{}]/.test(text[o + 1])))
+              break;
+            if (d === "#" && /\s/.test(text[o - 1] ?? " "))
+              break;
+            o++;
+          }
+          name = text.slice(start, o).trim().replace(/\s+/g, " ");
+        }
+        if (top !== undefined && top.kind === "{" && top.key) {
+          if (top.keys.has(name))
+            this.report("duplicateKeys", start, `duplicate key "${name}" (strict)`);
+          top.keys.add(name);
+        }
+      }
+    }
+    return text.length;
+  }
 }
-
+function unquote(raw) {
+  if (raw.startsWith("'"))
+    return raw.slice(1, -1).replace(/''/g, "'");
+  try {
+    const value = JSON.parse(raw);
+    if (typeof value === "string")
+      return value;
+  } catch {}
+  return raw.slice(1, -1);
+}
 // src/spec.ts
 class SpecError extends Error {
   name = "SpecError";
@@ -8088,8 +8089,6 @@ var noProbe = () => {
   throw new SpecError("probe");
 };
 function plain(v) {
-  if (v instanceof YamlFloat)
-    return v.value;
   if (Array.isArray(v))
     return v.map(plain);
   if (v !== null && typeof v === "object") {
@@ -8149,14 +8148,19 @@ function foreignEntry(type, entry, key) {
   return { type, entry, name, spec, url, kind, derivedName };
 }
 function parseBundle(text) {
-  let data;
+  let parsed;
   try {
-    data = parseYamlDocument(text);
+    parsed = parseYaml(text, { strict: true });
   } catch (err) {
-    if (err instanceof FrontmatterError)
+    if (err instanceof ConfigError2)
       throw new BundleError(err.message);
     throw err;
   }
+  if (parsed === null || parsed === undefined)
+    parsed = {};
+  if (typeof parsed !== "object" || Array.isArray(parsed))
+    throw new BundleError("a bundle file must be a mapping");
+  const data = parsed;
   for (const key of Object.keys(data)) {
     if (!KEYS.has(key))
       throw new BundleError(`unknown key "${key}" (allowed: ${[...KEYS].join(", ")})`);
@@ -8182,7 +8186,7 @@ function parseBundle(text) {
   }
   const vars = data.vars;
   if (vars !== undefined && vars !== null) {
-    if (typeof vars !== "object" || Array.isArray(vars) || vars instanceof YamlFloat) {
+    if (typeof vars !== "object" || Array.isArray(vars)) {
       throw new BundleError("vars must be a mapping");
     }
     def.vars = plain(vars);
@@ -8959,6 +8963,415 @@ function codexHookTrusted(codexHome) {
     }
   }
   return false;
+}
+
+// src/frontmatter.ts
+class FrontmatterError extends Error {
+  name = "FrontmatterError";
+}
+
+class YamlFloat {
+  value;
+  constructor(value) {
+    this.value = value;
+  }
+}
+function setOwn(record, key, value) {
+  Object.defineProperty(record, key, { value, writable: true, enumerable: true, configurable: true });
+}
+var OPEN = /^---[ \t]*\r?\n/;
+var CLOSE = /^---[ \t]*(?:\r?\n|$)/gm;
+function splitFrontmatter(text) {
+  const open = OPEN.exec(text);
+  if (!open)
+    return { data: {}, body: text };
+  CLOSE.lastIndex = open[0].length;
+  const close = CLOSE.exec(text);
+  if (!close)
+    throw new FrontmatterError("frontmatter: no closing --- line");
+  const yaml = text.slice(open[0].length, close.index);
+  const body = text.slice(close.index + close[0].length).replace(/^(?:[ \t]*\r?\n)+/, "");
+  return { data: parseYaml2(yaml, 2, "frontmatter line"), body };
+}
+function fail(line, message) {
+  throw new FrontmatterError(`${line?.label ?? "line"} ${line?.no ?? "?"}: ${message}`);
+}
+function indentOf(line) {
+  const m = /^[ \t]*/.exec(line.raw)[0];
+  if (m.includes("\t"))
+    fail(line, "tabs are not allowed in indentation");
+  return m.length;
+}
+function skippable(line) {
+  const t = line.raw.trim();
+  return t === "" || t.startsWith("#");
+}
+function isSeqItem(text) {
+  return text === "-" || text.startsWith("- ");
+}
+var KEY_RE = /^(?:"((?:[^"\\]|\\.)*)"|'((?:[^']|'')*)'|([^\s"'#&*!|>[\]{},?:-][^:#]*?))[ \t]*:(?:[ \t]+(.*))?$/;
+function parseYaml2(yaml, firstLine, label) {
+  const lines = yaml.split(/\r?\n/).map((raw, i) => ({ no: i + firstLine, raw, label }));
+  const p = new Parser(lines);
+  const [value, pos] = p.mapping(0, 0);
+  if (pos < lines.length)
+    fail(lines[pos], "unexpected content");
+  return value;
+}
+
+class Parser {
+  lines;
+  constructor(lines) {
+    this.lines = lines;
+  }
+  nextContent(pos) {
+    while (pos < this.lines.length && skippable(this.lines[pos]))
+      pos++;
+    return pos;
+  }
+  mapping(start, indent) {
+    const obj = {};
+    let pos = start;
+    for (;; ) {
+      pos = this.nextContent(pos);
+      if (pos >= this.lines.length)
+        break;
+      const line = this.lines[pos];
+      const ind = indentOf(line);
+      if (ind < indent)
+        break;
+      if (ind > indent)
+        fail(line, "unexpected indentation");
+      const text = line.raw.slice(ind);
+      if (isSeqItem(text))
+        fail(line, "unexpected sequence item");
+      const m = KEY_RE.exec(text);
+      if (!m)
+        fail(line, "expected `key: value`");
+      const key = m[1] !== undefined ? unescapeDouble(m[1], line) : m[2] !== undefined ? m[2].replace(/''/g, "'") : m[3].trim();
+      if (Object.hasOwn(obj, key))
+        fail(line, `duplicate key "${key}"`);
+      const [value, next] = this.value(m[4] ?? "", pos + 1, indent, line);
+      setOwn(obj, key, value);
+      pos = next;
+    }
+    return [obj, pos];
+  }
+  value(rest, pos, indent, line) {
+    const r = rest.trim();
+    if (r.startsWith("|") || r.startsWith(">"))
+      return this.blockScalar(r, pos, indent, line);
+    if (r === "" || r.startsWith("#")) {
+      const q = this.nextContent(pos);
+      if (q >= this.lines.length)
+        return [null, q];
+      const next = this.lines[q];
+      const ind = indentOf(next);
+      const text = next.raw.slice(ind);
+      if (ind > indent)
+        return isSeqItem(text) ? this.sequence(q, ind) : this.mapping(q, ind);
+      if (ind === indent && isSeqItem(text))
+        return this.sequence(q, ind);
+      return [null, q];
+    }
+    const parts = [r];
+    let p = pos;
+    for (;; ) {
+      const q = this.nextContent(p);
+      if (q >= this.lines.length || indentOf(this.lines[q]) <= indent)
+        break;
+      parts.push(this.lines[q].raw.trim());
+      p = q + 1;
+    }
+    if (parts.length === 1)
+      return [inline(r, line), pos];
+    if (/^["'[{]/.test(r))
+      return [inline(parts.join(" "), line), p];
+    if (/^[&*!]/.test(r))
+      fail(line, "anchors, aliases and tags are not supported");
+    return [parts.map((s) => stripComment(s)).join(" "), p];
+  }
+  sequence(start, indent) {
+    const arr = [];
+    let pos = start;
+    for (;; ) {
+      pos = this.nextContent(pos);
+      if (pos >= this.lines.length)
+        break;
+      const line = this.lines[pos];
+      const ind = indentOf(line);
+      if (ind < indent)
+        break;
+      if (ind > indent)
+        fail(line, "unexpected indentation in a sequence");
+      const text = line.raw.slice(ind);
+      if (!isSeqItem(text))
+        break;
+      const item = text.slice(1).trim();
+      if (item === "" || item.startsWith("#"))
+        fail(line, "nested blocks inside sequences are not supported");
+      if (KEY_RE.test(item))
+        fail(line, "mappings inside sequences are not supported");
+      if (/^[[{]/.test(item))
+        fail(line, "nested collections are not supported");
+      arr.push(inline(item, line));
+      pos++;
+    }
+    return [arr, pos];
+  }
+  blockScalar(header, pos, indent, line) {
+    const h = /^([|>])([+-]?)([1-9]?)[ \t]*(?:#.*)?$/.exec(header);
+    if (!h)
+      fail(line, `unsupported block scalar header "${header}"`);
+    const folded = h[1] === ">";
+    const chomp = h[2];
+    let contentIndent = h[3] ? indent + Number(h[3]) : -1;
+    const collected = [];
+    let p = pos;
+    while (p < this.lines.length) {
+      const l = this.lines[p];
+      if (l.raw.trim() === "") {
+        collected.push(l);
+        p++;
+        continue;
+      }
+      const ind = indentOf(l);
+      if (ind <= indent)
+        break;
+      if (contentIndent === -1)
+        contentIndent = ind;
+      if (ind < contentIndent)
+        fail(l, "block scalar line is less indented than its first line");
+      collected.push(l);
+      p++;
+    }
+    const texts = collected.map((l) => l.raw.trim() === "" ? "" : l.raw.slice(contentIndent));
+    let trailing = 0;
+    while (texts.length && texts[texts.length - 1] === "") {
+      texts.pop();
+      trailing++;
+    }
+    let body;
+    if (!folded) {
+      body = texts.join(`
+`);
+    } else {
+      body = "";
+      let pending = 0;
+      let first = true;
+      let prevMore = false;
+      for (const t of texts) {
+        if (t === "") {
+          pending++;
+          continue;
+        }
+        const more = t.startsWith(" ") || t.startsWith("\t");
+        if (first)
+          body = t;
+        else if (pending > 0)
+          body += `
+`.repeat(pending) + t;
+        else if (more || prevMore)
+          body += `
+` + t;
+        else
+          body += " " + t;
+        first = false;
+        pending = 0;
+        prevMore = more;
+      }
+    }
+    if (chomp === "-")
+      return [body, p];
+    if (body === "" && chomp !== "+")
+      return ["", p];
+    return [body + `
+` + (chomp === "+" ? `
+`.repeat(trailing) : ""), p];
+  }
+}
+function stripComment(s) {
+  const i = s.search(/(^|[ \t])#/);
+  return (i === -1 ? s : s.slice(0, i)).trim();
+}
+function typedPlain(s) {
+  if (s === "" || s === "~" || /^(null|Null|NULL)$/.test(s))
+    return null;
+  if (/^(true|True|TRUE)$/.test(s))
+    return true;
+  if (/^(false|False|FALSE)$/.test(s))
+    return false;
+  if (/^[-+]?[0-9]+$/.test(s)) {
+    const n = Number(s);
+    return Number.isSafeInteger(n) ? n : s;
+  }
+  if (/^[-+]?(\.[0-9]+|[0-9]+\.[0-9]*|[0-9]+(?=[eE]))([eE][-+]?[0-9]+)?$/.test(s))
+    return new YamlFloat(Number(s));
+  return s;
+}
+var ESCAPES = {
+  "0": "\x00",
+  a: "\x07",
+  b: "\b",
+  t: "\t",
+  "\t": "\t",
+  n: `
+`,
+  v: "\v",
+  f: "\f",
+  r: "\r",
+  e: "\x1B",
+  " ": " ",
+  '"': '"',
+  "/": "/",
+  "\\": "\\",
+  N: "\x85",
+  _: "\xA0",
+  L: "\u2028",
+  P: "\u2029"
+};
+function unescapeDouble(s, line) {
+  let out = "";
+  for (let i = 0;i < s.length; i++) {
+    const ch = s[i];
+    if (ch !== "\\") {
+      out += ch;
+      continue;
+    }
+    const e = s[++i];
+    if (e === undefined)
+      fail(line, "dangling backslash in a double-quoted string");
+    const hexLen = e === "x" ? 2 : e === "u" ? 4 : e === "U" ? 8 : 0;
+    if (hexLen) {
+      const hex = s.slice(i + 1, i + 1 + hexLen);
+      if (!new RegExp(`^[0-9a-fA-F]{${hexLen}}$`).test(hex))
+        fail(line, `bad \\${e} escape`);
+      const cp = parseInt(hex, 16);
+      if (cp > 1114111)
+        fail(line, `bad \\${e} escape`);
+      out += String.fromCodePoint(cp);
+      i += hexLen;
+    } else if (e in ESCAPES) {
+      out += ESCAPES[e];
+    } else {
+      fail(line, `unknown escape \\${e}`);
+    }
+  }
+  return out;
+}
+function quoted(s, i, line) {
+  const q = s[i];
+  let j = i + 1;
+  if (q === "'") {
+    let out = "";
+    for (;; ) {
+      if (j >= s.length)
+        fail(line, "unterminated single-quoted string");
+      if (s[j] === "'") {
+        if (s[j + 1] === "'") {
+          out += "'";
+          j += 2;
+          continue;
+        }
+        return [out, j + 1];
+      }
+      out += s[j++];
+    }
+  }
+  for (;; ) {
+    if (j >= s.length)
+      fail(line, "unterminated double-quoted string");
+    if (s[j] === "\\") {
+      j += 2;
+      continue;
+    }
+    if (s[j] === '"')
+      return [unescapeDouble(s.slice(i + 1, j), line), j + 1];
+    j++;
+  }
+}
+function assertEnd(s, i, line) {
+  const rest = s.slice(i).trim();
+  if (rest !== "" && !rest.startsWith("#"))
+    fail(line, `unexpected text after a value: "${rest}"`);
+}
+function flowScalar(s, i, closer, line) {
+  while (s[i] === " " || s[i] === "\t")
+    i++;
+  if (s[i] === '"' || s[i] === "'") {
+    const [v, j] = quoted(s, i, line);
+    return [v, j];
+  }
+  if (s[i] === "[" || s[i] === "{")
+    fail(line, "nested collections are not supported");
+  let j = i;
+  while (j < s.length && s[j] !== "," && s[j] !== closer)
+    j++;
+  return [typedPlain(s.slice(i, j).trim()), j];
+}
+function flowSeparator(s, j, closer, line) {
+  while (s[j] === " " || s[j] === "\t")
+    j++;
+  if (s[j] === ",")
+    return [false, j + 1];
+  if (s[j] === closer)
+    return [true, j + 1];
+  return fail(line, `expected "," or "${closer}"`);
+}
+function inline(value, line) {
+  const s = value.trim();
+  if (/^[&*!]/.test(s))
+    fail(line, "anchors, aliases and tags are not supported");
+  if (s.startsWith('"') || s.startsWith("'")) {
+    const [v, j] = quoted(s, 0, line);
+    assertEnd(s, j, line);
+    return v;
+  }
+  if (s.startsWith("[")) {
+    const arr = [];
+    let j = 1;
+    if (/^\[\s*\]/.test(s)) {
+      assertEnd(s, s.indexOf("]") + 1, line);
+      return arr;
+    }
+    for (;; ) {
+      const [v, k] = flowScalar(s, j, "]", line);
+      arr.push(v);
+      const [done, n] = flowSeparator(s, k, "]", line);
+      j = n;
+      if (done)
+        break;
+    }
+    assertEnd(s, j, line);
+    return arr;
+  }
+  if (s.startsWith("{")) {
+    const obj = {};
+    let j = 1;
+    if (/^\{\s*\}/.test(s)) {
+      assertEnd(s, s.indexOf("}") + 1, line);
+      return obj;
+    }
+    for (;; ) {
+      while (s[j] === " ")
+        j++;
+      const colon = s.indexOf(":", j);
+      if (colon === -1)
+        fail(line, "expected `key: value` in a flow mapping");
+      const key = s.slice(j, colon).trim().replace(/^(["'])(.*)\1$/, "$2");
+      if (key === "" || /[,{}[\]]/.test(key))
+        fail(line, "bad key in a flow mapping");
+      const [v, k] = flowScalar(s, colon + 1, "}", line);
+      setOwn(obj, key, v);
+      const [done, n] = flowSeparator(s, k, "}", line);
+      j = n;
+      if (done)
+        break;
+    }
+    assertEnd(s, j, line);
+    return obj;
+  }
+  return typedPlain(stripComment(s));
 }
 
 // src/toml.ts
@@ -9789,11 +10202,11 @@ function frontmatter(raw) {
 `)) {
     const m = /^([A-Za-z0-9_-]+):\s*(.*)$/.exec(line);
     if (m)
-      out[m[1]] = unquote(m[2].trim());
+      out[m[1]] = unquote2(m[2].trim());
   }
   return out;
 }
-function unquote(v) {
+function unquote2(v) {
   if (v.length >= 2 && (v.startsWith('"') && v.endsWith('"') || v.startsWith("'") && v.endsWith("'"))) {
     return v.slice(1, -1);
   }
@@ -14207,8 +14620,22 @@ function processCwd() {
   }
 }
 function runHostHook(event, harness) {
+  return main(hostHookOptions(event, harness));
+}
+function servedBySdk(event, harness) {
+  return event !== undefined && Object.hasOwn(HOST_EVENTS, event) && harness !== "hermes" && !(harness === "codex" && event === "cwd-changed");
+}
+function hookOptions(argv) {
+  if (argv[0] !== "hook")
+    return null;
+  const rest = argv.slice(1);
+  const harness = hookHost(rest);
+  const event = rest[0];
+  return servedBySdk(event, harness) ? hostHookOptions(event, harness) : null;
+}
+function hostHookOptions(event, harness) {
   const expected = HOST_EVENTS[event].name;
-  return main({
+  return {
     codec: harness === "codex" ? codex : claudeCode,
     onFailure: "silent",
     maxInputBytes: HOOK_MAX_INPUT_BYTES,
@@ -14226,7 +14653,7 @@ function runHostHook(event, harness) {
       }
       return hookEffects(out, event);
     }
-  });
+  };
 }
 async function runHookCommand(args) {
   try {
@@ -14234,7 +14661,7 @@ async function runHookCommand(args) {
     const harness = hookHost(args);
     if (!event)
       return 0;
-    if (Object.hasOwn(HOST_EVENTS, event) && harness !== "hermes" && !(harness === "codex" && event === "cwd-changed")) {
+    if (servedBySdk(event, harness)) {
       return await runHostHook(event, harness);
     }
     let input = {};
@@ -14272,5 +14699,6 @@ if (isEntryPoint()) {
   });
 }
 export {
+  hookOptions,
   run
 };
