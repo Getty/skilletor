@@ -1,6 +1,9 @@
 Revision history for skilletor and Skilletor, its Perl distribution
 
 {{$NEXT}}
+
+1.0.0-rc.1     2026-12-05 03:38:06Z
+  - Release candidate for the getty-next marketplace; 1.0.0 follows after the test round.
   - Runtime: @getty/agent-bun-runtime 0.3.0-rc.1. The getty-bun starters
     (bootstrap/getty-bun.sh, .ps1, .cmd) are re-rendered from v0.3.0-rc.1: they
     keep the user's BUN_OPTIONS, NODE_PATH and the rest as GETTY_BUN_ORIG_*
