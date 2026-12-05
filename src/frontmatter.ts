@@ -44,11 +44,6 @@ export function splitFrontmatter(text: string): Frontmatter {
   return { data: parseYaml(yaml, 2, "frontmatter line"), body };
 }
 
-/** A whole YAML document in the same subset (a bundle file, spec §15.1); lines count from 1. */
-export function parseYamlDocument(text: string): Record<string, YamlValue> {
-  return parseYaml(text, 1, "line");
-}
-
 // ---- the parser -------------------------------------------------------------
 
 interface Line {

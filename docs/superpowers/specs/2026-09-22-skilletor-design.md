@@ -1937,8 +1937,10 @@ repeating the same list everywhere.
 ### 15.1 Format
 
 One file per bundle, `bundles/<name>.yaml` (or `.yml`; both for the same name is an error
-for that bundle). Parsed with skilletor's YAML-subset reader (`src/frontmatter.ts`:
-mappings, block and flow sequences, plain and quoted scalars; no anchors or aliases).
+for that bundle). Read through the SDK's strict `Bun.YAML` reader (`config`): mappings, block and flow
+sequences, plain and quoted scalars; anchors, aliases, tags, several documents and `? key`
+are refused. Agent-file frontmatter keeps skilletor's own subset parser
+(`src/frontmatter.ts`), because it must tell `1` from `1.0` for the Codex TOML.
 
 ```yaml
 description: Everything for Perl projects

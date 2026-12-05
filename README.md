@@ -634,8 +634,8 @@ vars:
 `description` is required; `skills`, `agents`, `rules` take names and patterns (bare =
 this source); `bundles` takes bare names of this source's bundles, nested recursively
 (a cycle is an error); `vars` sets defaults for the items this bundle yields. Any other
-key is an error. The YAML is skilletor's own subset: no anchors, aliases or tags — which
-is why an unquoted `- *-style` fails to parse and must be written `- "*-style"`.
+key is an error. The YAML is read by the SDK's strict `Bun.YAML` reader (`config`): no anchors, aliases,
+tags or several documents — which is why an unquoted `- *-style` fails to parse and must be written `- "*-style"`.
 
 ```bash
 skilletor install bundle:perl@shared [--project]     # adds "perl@shared" to install.bundles

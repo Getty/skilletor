@@ -1,5 +1,5 @@
 // skilletor CLI entry point: argument parsing and dispatch (spec §7).
-import { AgentRuntimeError, main } from "@getty/agent-bun-runtime";
+import { AgentRuntimeError, main, type MainOptions } from "@getty/agent-bun-runtime";
 import { claudeCode } from "@getty/agent-bun-runtime/claude-code";
 import { codex } from "@getty/agent-bun-runtime/codex";
 import { realpathSync } from "node:fs";
@@ -442,8 +442,32 @@ function processCwd(): string {
  * A failure of the hook itself is never thrown to `main()`: it stays the one warning line.
  */
 function runHostHook(event: string, harness: string | undefined): Promise<number> {
+  return main(hostHookOptions(event, harness));
+}
+
+/** True when `hook <event> <host>` is served by the SDK path of `runHostHook`: an event a host
+ *  has, a host the SDK has a codec for. Hermes, and Codex's `cwd-changed`, are not. */
+function servedBySdk(event: string | undefined, harness: string | undefined): boolean {
+  return event !== undefined && Object.hasOwn(HOST_EVENTS, event) && harness !== "hermes" && !(harness === "codex" && event === "cwd-changed");
+}
+
+/**
+ * The `MainOptions` the entry passes to `main()` for the arguments after the bundle
+ * (`hook <event> [claude-code|codex]`), or `null` for arguments the SDK path does not serve.
+ * Kept apart from the start so the test kit's conformance suite can drive `main()` with the
+ * handler replaced (agent-bun-runtime ADR 0013).
+ */
+export function hookOptions(argv: string[]): MainOptions | null {
+  if (argv[0] !== "hook") return null;
+  const rest = argv.slice(1);
+  const harness = hookHost(rest);
+  const event = rest[0];
+  return servedBySdk(event, harness) ? hostHookOptions(event!, harness) : null;
+}
+
+function hostHookOptions(event: string, harness: string | undefined): MainOptions {
   const expected = HOST_EVENTS[event]!.name;
-  return main({
+  return {
     codec: harness === "codex" ? codex : claudeCode,
     onFailure: "silent",
     maxInputBytes: HOOK_MAX_INPUT_BYTES,
@@ -463,7 +487,7 @@ function runHostHook(event: string, harness: string | undefined): Promise<number
       }
       return hookEffects(out, event);
     },
-  });
+  };
 }
 
 /** `skilletor hook <event> [claude-code|codex|hermes]`: run the hook on the host's stdin JSON,
@@ -479,7 +503,7 @@ async function runHookCommand(args: string[]): Promise<number> {
     const harness = hookHost(args);
     if (!event) return 0; // nothing to do, never disturb the session
     // Codex has no CwdChanged, and its codec no rules for one: that pair stays on the path below.
-    if (Object.hasOwn(HOST_EVENTS, event) && harness !== "hermes" && !(harness === "codex" && event === "cwd-changed")) {
+    if (servedBySdk(event, harness)) {
       return await runHostHook(event, harness);
     }
     let input: HookInput = {};
