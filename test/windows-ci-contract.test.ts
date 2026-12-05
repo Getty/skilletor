@@ -57,5 +57,12 @@ test("k282: every leg runs the Bun gates on package.json's pinned Bun; Linux che
   const runs = job.steps.filter((s) => s.run && !s.if && !s.run.startsWith("bun -e ")).map((s) => s.run);
   assert.deepEqual(runs, ["bun install --frozen-lockfile", "bun run typecheck", "bun run test", "bun run check-dist"]);
   const conditional = job.steps.filter((s) => s.if !== undefined);
-  assert.deepEqual(conditional, [{ if: "matrix.os == 'ubuntu-latest'", run: "bun run check-starters" }]);
+  assert.deepEqual(conditional, [
+    {
+      if: "matrix.os == 'windows-latest'",
+      run: "bun test --preload ./test/setup.ts --timeout=60000 ./test/sdk-conformance.test.ts",
+      env: { GETTY_BUN_TEST_STARTER: "pwsh" },
+    },
+    { if: "matrix.os == 'ubuntu-latest'", run: "bun run check-starters" },
+  ]);
 });
