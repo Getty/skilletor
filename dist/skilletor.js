@@ -13418,11 +13418,14 @@ function entryDef(entry) {
 }
 function cmdSourceList(ctx) {
   const config = load(ctx);
-  return [...config.sources.values()].map((s) => ({
-    name: s.name,
-    def: pickDef(s),
-    origin: resolveBackend(s, ctx.home).origin
-  }));
+  const root = projectDirOf(ctx);
+  const local = root ? join16(root, ".claude", "skilletor.local.json") : undefined;
+  return [...config.sources.values()].map((s) => {
+    const backend = resolveBackend(s, ctx.home);
+    const entry = backend.origin === "user" && local ? sourceEntry(local, s.name) : undefined;
+    const fromLocal = entry !== null && typeof entry === "object" && entry[backend.kind] !== undefined;
+    return { name: s.name, def: pickDef(s), origin: fromLocal ? "local" : backend.origin };
+  });
 }
 function pickDef(s) {
   const def = {};

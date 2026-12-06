@@ -217,14 +217,22 @@ function entryDef(entry: Record<string, unknown>): SourceDef {
 
 // ---- source list / remove ---------------------------------------------------
 
+/** The config a listed source's backend came from: its trust origin, except `local` for a field
+ *  of the project's `skilletor.local.json`, which trust counts as `user` (spec §3; k297). */
+export type ListedOrigin = Origin | "local";
+
 /** Every source as the project scope sees it; `origin` is that of the backend it would use. */
-export function cmdSourceList(ctx: CommandContext): { name: string; def: SourceDef; origin: Origin }[] {
+export function cmdSourceList(ctx: CommandContext): { name: string; def: SourceDef; origin: ListedOrigin }[] {
   const config = load(ctx);
-  return [...config.sources.values()].map((s) => ({
-    name: s.name,
-    def: pickDef(s),
-    origin: resolveBackend(s, ctx.home).origin,
-  }));
+  const root = projectDirOf(ctx);
+  const local = root ? join(root, ".claude", "skilletor.local.json") : undefined;
+  return [...config.sources.values()].map((s) => {
+    const backend = resolveBackend(s, ctx.home);
+    // The local file merges last: a field it gives is the one in use.
+    const entry = backend.origin === "user" && local ? sourceEntry(local, s.name) : undefined;
+    const fromLocal = entry !== null && typeof entry === "object" && (entry as Record<string, unknown>)[backend.kind] !== undefined;
+    return { name: s.name, def: pickDef(s), origin: fromLocal ? "local" : backend.origin };
+  });
 }
 
 function pickDef(s: SourceDef): SourceDef {

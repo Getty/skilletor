@@ -5,6 +5,9 @@ Revision history for skilletor and Skilletor, its Perl distribution
     URLs, never a local directory (a local source installs the uncommitted
     work tree on the next sync), and to test an unpushed change through a
     temporary `local` entry in the project's .claude/skilletor.local.json.
+  - source list: a source whose backend comes from the project's
+    .claude/skilletor.local.json shows as [local] (`"origin": "local"` with
+    --json) instead of [user].
 
 0.11.0    2026-12-06 06:58:16Z
   - Install: from Getty's marketplace by its https address, which needs no

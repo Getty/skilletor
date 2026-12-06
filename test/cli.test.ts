@@ -1051,6 +1051,52 @@ test("k87: status, source list and trust show a project source's address escaped
   assert.equal(trust.stdout, `trusted source team (local ${p.payload}${SHOWN})\n`);
 });
 
+// k297. Asserts: `source list` (text and --json alike) names the config file the backend in
+// use came from, and `local` for the project's skilletor.local.json – which counted as `user`
+// before, as it does for trust (spec §3). A local-file field that is not the one in use, or a
+// local-file entry without that field, leaves the label with the file that gave it.
+test("k297: source list shows [local] for a backend from skilletor.local.json", () => {
+  const home = join(tmp.dir, "k297-home");
+  const proj = join(tmp.dir, "k297-proj");
+  const src = join(tmp.dir, "k297-src");
+  for (const d of [join(home, ".claude"), join(proj, ".claude"), join(src, "skills", "foo")]) mkdirSync(d, { recursive: true });
+  const missing = join(tmp.dir, "k297-missing");
+  const git = "https://example.com/team.git";
+  writeFileSync(join(home, ".claude", "skilletor.json"), JSON.stringify({ sources: {
+    mine: { local: src },
+    viaUser: { git: "https://example.com/user.git" },
+  } }));
+  writeFileSync(join(proj, ".claude", "skilletor.json"), JSON.stringify({ sources: {
+    team: { git, ref: "v1" },
+    fallback: { git },
+  } }));
+  writeFileSync(join(proj, ".claude", "skilletor.local.json"), JSON.stringify({ sources: {
+    own: { local: src },                 // declared only here
+    team: { local: src },                // author mode over the project's git, directory there
+    fallback: { local: missing },        // directory missing: the project's git is used
+    mine: { git: "https://example.com/local.git" }, // the user's local is used
+    viaUser: { ref: "v2" },              // no backend field of its own
+  } }));
+  const env = claudeOnlyEnv(home);
+  const common = ["--project-dir", proj];
+
+  const list = runCli(["source", "list", ...common], env);
+  assert.equal(list.status, 0, list.stderr);
+  const lines = list.stdout.trimEnd().split("\n").sort();
+  assert.deepEqual(lines, [
+    `fallback [project] ${JSON.stringify({ git, local: missing })}`,
+    `mine [user] ${JSON.stringify({ git: "https://example.com/local.git", local: src })}`,
+    `own [local] ${JSON.stringify({ local: src })}`,
+    `team [local] ${JSON.stringify({ git, ref: "v1", local: src })}`,
+    `viaUser [user] ${JSON.stringify({ git: "https://example.com/user.git", ref: "v2" })}`,
+  ]);
+
+  const json = runCli(["source", "list", "--json", ...common], env);
+  assert.equal(json.status, 0, json.stderr);
+  const origins = Object.fromEntries((JSON.parse(json.stdout) as { name: string; origin: string }[]).map((s) => [s.name, s.origin]));
+  assert.deepEqual(origins, { fallback: "project", mine: "user", own: "local", team: "local", viaUser: "user" });
+});
+
 // Asserts: a source name with EVIL – a config error (k95), found before the source's unknown
 // key – is one escaped line on sync's and check's stderr, nothing changed, and the SessionStart
 // hook through the binary gives that line as its systemMessage; an error thrown for an unknown
