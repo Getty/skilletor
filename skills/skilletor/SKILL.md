@@ -23,9 +23,10 @@ description: "skilletor CLI — installs and updates skills, agents and rules fr
 ## Do not hand-edit a managed file — change it in the source
 
 Files skilletor owns are **build artifacts**: every `sync` re-renders them from the source
-and overwrites local edits (the report names each). Edit the item **in its source** and
-re-`sync`. Author mode: `"shared": { "local": "~/dev/skills" }` in your **user** config
-overrides the same-named `git` source, read directly on every sync while that checkout exists.
+and overwrites local edits (the report names each). Edit the item **in its source**, commit and
+push (move a pinned `ref`), then `sync`. Sources are git URLs — a `local` one installs uncommitted
+work. To test unpushed: `"shared": { "local": "~/dev/skills" }` under `sources` in the repo's
+`skilletor.local.json` overrides it there (trusted, project scope) — remove it and re-`sync` after.
 
 | Type (under `~` or the project root) | Claude Code | Codex (`$CODEX_HOME` defaults to `~/.codex`) |
 |---|---|---|
@@ -94,8 +95,7 @@ A worktree move triggers a sync attempt; ambiguous project targets leave that sc
 {
   "sources": {
     "shared": { "git": "https://github.com/Getty/skills", "ref": "main" },
-    "team":   { "url": "https://skills.example.com/skills.tar.gz" },
-    "mine":   { "local": "~/dev/my-skills" }
+    "team":   { "url": "https://skills.example.com/skills.tar.gz" }
   },
   "install": { "skills": ["perl-moo@shared"], "agents": ["karr@shared"],
                "rules": ["commit-style@team"], "bundles": ["perl@shared"] },

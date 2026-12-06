@@ -46,7 +46,8 @@ node.
    tarball, local path) and the source layout.
 5. **Declaring what you want** – `skilletor.json` for user and project, scopes.
 6. **Templates** – `.njk` opt-in, context variables, example with `{% if vars.kubernetes %}`.
-7. **Authoring mode** – local checkout as an override.
+7. **Authoring mode** – sources are git addresses; a local checkout overrides one
+   temporarily, in a project's `skilletor.local.json`, to test before the push.
 8. **Git & your own skills** – gitignore block, coexistence, `"gitignore": false`.
 9. **Security & trust** – trust = code execution, `skilletor trust`, what is never
    synced.

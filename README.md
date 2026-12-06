@@ -158,13 +158,13 @@ During a session a background check does the same, at most every 30 minutes
 ## Everyday use
 
 **More sources.** A git repository with `skills/`, `agents/` or `rules/`, a Claude plugin
-repository, a project that keeps its own items in `.claude/`, an HTTPS tarball or a directory
-of your own ([Sources](#sources)):
+repository, a project that keeps its own items in `.claude/` or an HTTPS tarball
+([Sources](#sources)) — your own skills too: push them to a repository and add it by its address:
 
 ```bash
 skilletor add obra/superpowers            # a Claude plugin repository: source "superpowers"
 skilletor add Getty/karr                  # a project: its .claude/ skills, agents and rules
-skilletor add mine ~/dev/my-skills        # a local directory, under the name "mine"
+skilletor add mine gitlab.com/me/skills   # your own repository, under the name "mine"
 skilletor available getty                 # what a source offers; ✓ marks what is installed
 ```
 
@@ -389,7 +389,11 @@ only after you trust them again in `/hooks`. The Hermes plugin is updated on its
 
 ## Sources
 
-A source is a git repo, an HTTPS `.tar.gz`, or a local directory. `skilletor add`
+A source is a git repo, an HTTPS `.tar.gz`, or a local directory. Declare yours by their git
+address — GitHub over `https://` with a `ref`, a repository without GitHub by its real remote:
+a source then changes only by a commit and a push. A local directory installs whatever its
+work tree holds on the next sync, uncommitted edits included; keep it for
+[testing a change before you push it](#authoring-mode). `skilletor add`
 resolves a shorthand once and stores the explicit form, under the name you pass or the one
 shown here:
 
@@ -525,7 +529,7 @@ the user config, the lock, the installed items, the state dir and the detection 
   "sources": {
     "shared": { "git": "https://github.com/Getty/skills", "ref": "main" },
     "team":   { "url": "https://skills.example.com/skills.tar.gz" },
-    "mine":   { "local": "~/dev/my-skills" }
+    "mine":   { "git": "https://gitlab.com/me/skills", "ref": "v1" }
   },
   "install": {
     "skills": ["perl-moo@shared"],
@@ -682,7 +686,7 @@ an item of another source by its address, so a bundle means the same on every ma
 not allowed; an address config load would refuse as a source, or a link carrying a ref
 (`…/tree/<ref>`), is an error of the bundle — an entry names a repository only. The entry
 is served by whichever configured source has the same resolved `git`/`url` — its config
-name does not matter, and a `local` override of it (authoring mode) still applies.
+name does not matter, and a `local` override of it ([authoring mode](#authoring-mode)) still applies.
 
 If that source is missing:
 
@@ -785,16 +789,18 @@ defaults); project and local vars switch items installed in project scope.
 
 ## Authoring mode
 
-Maintaining a source? Override the same-named source with a `local` checkout in your
-**user** config:
+Maintaining a source? It stays declared by its git address; a change reaches every machine
+once it is committed and pushed, with the next check. To try a change before you push it,
+override the same-named source with your checkout in one project's
+`.claude/skilletor.local.json` (machine-local, not committed):
 
 ```json
 { "sources": { "shared": { "local": "~/dev/skills" } } }
 ```
 
-skilletor then reads that directory directly and re-renders on every sync — edits land
-immediately. Push with git and every machine pulls them on the next check. Installed
-files are build artifacts; there are no hardlinks.
+While that directory exists, skilletor reads it directly and re-renders on every sync in
+that project — uncommitted edits included. Remove the entry once the change is pushed.
+Installed files are build artifacts; there are no hardlinks.
 
 ## Git & your own skills
 
@@ -1330,8 +1336,9 @@ rendered. This is the same trust level as installing a plugin.
   refused).
 - A project cannot change what your user-scope items are built from: those resolve
   against your user config's sources alone. A project field merged into one of your
-  sources (a `local` path, say) counts as the project's and needs its own trust; your
-  own `local` override (author mode) stays trusted.
+  sources (a `local` path, say) counts as the project's and needs its own trust; a `local`
+  override you write yourself, in your user config or a `skilletor.local.json`
+  ([authoring mode](#authoring-mode)), stays trusted.
 - What a config, a source or git's output puts into a report — a source name, an address,
   an error — shows control characters, terminal escapes and Unicode bidi overrides escaped
   (`\u001b`, `\u202e`, a newline as `\n`), in the hook's session context and on the CLI

@@ -1,6 +1,10 @@
 Revision history for skilletor and Skilletor, its Perl distribution
 
 {{$NEXT}}
+  - Docs: the skilletor skill and the README tell to keep sources as git
+    URLs, never a local directory (a local source installs the uncommitted
+    work tree on the next sync), and to test an unpushed change through a
+    temporary `local` entry in the project's .claude/skilletor.local.json.
 
 0.11.0    2026-12-06 06:58:16Z
   - Install: from Getty's marketplace by its https address, which needs no

@@ -87,8 +87,8 @@ shorthand, restricted to forms that resolve without a network probe:
   source (visible to the bundle's scope; a user bundle sees your user config's definitions
   only, never a project's) has the same resolved `git`/`url`; case of host,
   trailing `/` and `.git` are ignored. Calling it `pete` instead of `peter` is fine; a
-  `local`-only source never matches. A `local` override of a matched source (author mode)
-  still applies.
+  `local`-only source never matches. A `local` field merged over a matched source (a test
+  checkout in `skilletor.local.json`) still applies.
 - **`install bundle:…` on a TTY** asks per missing source:
   `bundle perl needs a source you don't have yet: gitlab.com/peter → https://gitlab.com/peter/skills — add it as [peter]? (name, or n to skip)`.
   A name adds it to the config the bundle goes into, exactly like `skilletor add` (that is
