@@ -1,0 +1,37 @@
+---
+claimed_at: 2026-12-06T18:34:42Z
+claimed_by: skilletor-worker
+class: standard
+completed: 2026-12-06T18:34:42Z
+created: 2026-12-06T17:52:47Z
+id: 297
+priority: high
+started: 2026-12-06T18:21:57Z
+status: done
+tags:
+- skill
+- docs
+- cli
+title: Git URLs instead of local sources in the skill text; origin of a local-config
+  source in source list
+updated: 2026-12-06T18:34:42Z
+---
+
+Hub brief agent-developer k24 (2026-12-06). Decision: skilletor sources are always git URLs (GitHub over https with ref; repos without GitHub by their real remote), never a local directory: a local source installs an uncommitted work tree on the next sync.
+
+1. Skill text: skills/skilletor/SKILL.md "Author mode" (local override in the user config) and references/bundles.md (~l.90) rewritten: sources are git URLs, a change arrives after commit and push; testing before that goes through a repo's .claude/skilletor.local.json with a local source, temporary, not committed. README and user docs that recommend local sources as the normal case likewise; tests checking the skill text follow.
+2. Reported (unverified): a `local` entry from .claude/skilletor.local.json shows as [user] in `skilletor source list`. Reproduce in a throwaway project; if true, fix (origin is the local project config) with a test.
+
+Checks green, Changes under {{$NEXT}}, local commit only.
+
+2026-12-06 17:53 skilletor-skill-author: taking part 1 skill text (skills/skilletor/SKILL.md author-mode + example config, references/bundles.md l.90, sweep of references/). Verified in src: a local-config 'local' field merges over the project's same-named source (origin user = trusted, no 'skilletor trust'), wins while the dir exists, falls back to git otherwise; project scope only (user scope reads the user config alone).
+
+2026-12-06 17:55 Part 2 (skilletor-worker): reproduced. A source declared { local: <dir> } in .claude/skilletor.local.json shows as 'mine [user] {...}' in source list, origin "user" in --json; same when it overrides a project git source of that name (dir exists). Cause: config.ts parses skilletor.local.json with trust origin "user" (spec §3, by design for trust) and cmdSourceList prints that trust origin. Fixing the label only (trust untouched).
+
+2026-12-06 17:59 skilletor-skill-author: part 1 skill text done, uncommitted. SKILL.md 'Do not hand-edit' para: author mode in the user config replaced by commit+push (move a pinned ref) then sync; sources are git URLs; test unpushed via a temporary 'local' entry in the repo's skilletor.local.json, then remove + re-sync. Example config: 'mine' local source dropped. references/bundles.md: 'author mode' -> 'a test checkout in skilletor.local.json'. SKILL.md stays 157 lines. Static check 0 errors (the ~150 body warning predates this, k245). A/B with fresh subagents: old text sent the user to ~/.claude/skilletor.json; new text sends them to skilletor.local.json and has them remove the entry afterwards. bun run test: 1460 pass, 20 skip, 1 fail (hermes-real 'a real turn' timed out at 60s; it has its own fixtures and does not read the skill text). Still open for the main agent: README 'Authoring mode' section, the README example with 'mine', README trust bullet 'author mode'.
+
+2026-12-06 18:21 Part 2 fix: cmdSourceList (src/commands.ts) labels a backend whose field comes from .claude/skilletor.local.json as 'local' ([local] text, "origin": "local" --json); trust origin unchanged (still user, spec §3). Regression test test/cli.test.ts 'k297: source list shows [local]…' fails on HEAD's commands.ts (own/team [user]) and passes now. Conformance 72-cli-source-list expected list.stdout/list-json.stdout updated (own: user -> local). Full check: typecheck ok; bun run test 1461 pass, 20 skip, 1 fail = hermes-real 'a real turn' timed out at the suite's 60 s (passes alone in 73.6 s with --timeout=300000; unrelated, pre-existing timing); build ok; check-dist up to date; conformance 154/154. Also found: conformance cases bind any other CLI run against them (e.g. a port) to the new 'local' label; the hermes-real live test exceeds the 60 s suite timeout.
+
+2026-12-06 18:21 Part 2 done: source list shows [local] / origin "local" for a backend from skilletor.local.json; test + conformance 72 updated, dist rebuilt; checks green except hermes-real 'a real turn' 60 s timeout (passes alone in 73.6 s). Not committed.
+
+Committed locally: ac8e0f2 (docs/skill text) and 570e1c3 (source list fix, dist). Not pushed.
