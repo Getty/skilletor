@@ -652,6 +652,7 @@ test("an option the command does not accept: exit 2, named, nothing touched", ()
     [["uninstall", "foo@s", "--force"], "--force"], [["add", "x", "/nowhere", "--json"], "--json"],
     [["source", "list", "--force"], "--force"], [["source", "remove", "s", "--json"], "--json"],
     [["available", "--project"], "--project"], [["trust", "s", "--json"], "--json"],
+    [["install", "foo@s", "--path", "skills"], "--path"], [["sync", "--path=skills"], "--path"],
     [["--bogus"], "--bogus"], [["sync", "--scope=user", "--jsn"], "--jsn"],
   ];
   for (const [args, opt] of cases) {
@@ -1148,6 +1149,45 @@ test("k101: add of a taken name: same address kept (exit 0), another address ref
   assert.ok(other.stderr.includes(`skilletor add <name> ${b}`), other.stderr);
   assert.ok(other.stderr.includes("skilletor source remove tools"), other.stderr);
   assert.deepEqual(readFileSync(cfg), written, "another address: config byte-identical");
+});
+
+// `add --path <dir>` through the real binary. Asserts: `--path a --path=b` writes the list in
+// that order and says so on stdout; one `--path` writes a string; a `--path` without a directory
+// is exit 2 before anything is written; --help names the option.
+test("add --path: repeatable, written as a string or a list; a missing directory is exit 2", () => {
+  const home = join(tmp.dir, "path-home");
+  const proj = join(tmp.dir, "path-proj");
+  const src = join(tmp.dir, "path-src", "col");
+  mkdirSync(join(home, ".claude"), { recursive: true });
+  mkdirSync(proj, { recursive: true });
+  for (const dir of ["a/one", "b/two", "c/three"]) {
+    mkdirSync(join(src, dir), { recursive: true });
+    writeFileSync(join(src, dir, "SKILL.md"), `---\nname: ${dir.split("/")[1]}\ndescription: x\n---\nX\n`);
+  }
+  const env = claudeOnlyEnv(home);
+  const cfg = join(home, ".claude", "skilletor.json");
+
+  const missing = runCli(["add", "col", src, "--project-dir", proj, "--path"], env);
+  assert.equal(missing.status, 2, missing.stderr);
+  assert.equal(missing.stderr, "skilletor: --path needs a directory\n");
+  assert.equal(existsSync(cfg), false, "nothing written");
+
+  const two = runCli(["add", "col", src, "--path", "a", "--project-dir", proj, "--path=b"], env);
+  assert.equal(two.status, 0, two.stderr);
+  assert.ok(two.stdout.includes(`added source col (${JSON.stringify({ local: src, path: ["a", "b"] })})`), two.stdout);
+  assert.deepEqual(JSON.parse(readFileSync(cfg, "utf8")).sources, { col: { local: src, path: ["a", "b"] } });
+
+  const one = runCli(["add", "solo", src, "--path", "c", "--project-dir", proj], env);
+  assert.equal(one.status, 0, one.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(cfg, "utf8")).sources.solo, { local: src, path: "c" });
+
+  const available = runCli(["available", "--project-dir", proj], env);
+  assert.equal(available.status, 0, available.stderr);
+  const offered = available.stdout.trim().split("\n").map((l) => l.trim().split(" ")[1]).sort();
+  assert.deepEqual(offered, ["one@col", "three@solo", "two@col"], available.stdout);
+
+  const help = runCli(["--help"]);
+  assert.match(help.stdout, /--path <dir>/);
 });
 
 // k103: the sync that add, install, uninstall and source remove run after their edit stops at

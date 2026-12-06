@@ -48,6 +48,7 @@ a partial item, an overlap or `git rm --cached` warning, or a due `check`.
 
 ```bash
 skilletor add [name] <spec> [--project]   # add a source (resolves shorthand, trusts it), then sync
+skilletor add [name] <spec> --path <dir> [--path <dir>]...   # offer only the skills beneath those dirs
 skilletor source list [--json] | source remove <name> [--project] [--force]   # --force: even with installed items
 skilletor available [source] [--json]     # catalog of trusted sources: type, name, description, installed?
 skilletor install <item>... [--project]   # name@source (type:name@source if ambiguous), bundle:name@source
@@ -69,8 +70,8 @@ all); `-h` anywhere only prints usage, `-v` only as first argument.
 
 Sources use `skills/<name>/`, `agents/<name>.md`, `rules/<name>.md`; Claude plugin repos
 work too (`skilletor add obra/superpowers`, `skilletor add anthropics` → anthropics/skills),
-and a repo's own `.claude/` items (`skilletor add Getty/karr`). Skills anywhere else: set
-`path` on the entry. A GitHub/GitLab/Codeberg/Hugging Face tree link
+and a repo's own `.claude/` items (`skilletor add Getty/karr`). Skills anywhere else: `path` on
+the entry (`add <spec> --path <dir>`, repeatable). A GitHub/GitLab/Codeberg/Hugging Face tree link
 (`github.com/o/r/tree/<ref>`, `…/releases/tag/<tag>`) adds the repo pinned to `<ref>`. `add`
 never replaces a source: to pin one already configured, set `ref` in its entry by hand
 (`{ "ref": "v2" }` in `skilletor.local.json` pins a project's source on this machine). Read

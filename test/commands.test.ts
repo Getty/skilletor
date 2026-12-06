@@ -683,6 +683,123 @@ test("k126: add of a GitHub subdirectory link keeps a same-address entry only wi
   }
 });
 
+// `add --path <dir>` (repeatable): a source limited to the reviewed skill directories was a hand
+// edit of skilletor.json. Asserts: one --path is written as the string `path`, several as the
+// list in the order given, after the backend and a link's ref, in the user or the project
+// config; config load reads it back, `available` offers only the skills beneath those paths
+// (not the one beside them), and trust binds the address alone.
+test("add --path writes path: one as a string, several as a list; available offers only those", async () => {
+  const e = env();
+  try {
+    const src = makeSource(e.tmp.dir, "col", (d) => {
+      for (const [dir, name] of [["scientific/a", "alpha"], ["scientific/b", "beta"], ["unsafe/c", "gamma"]] as const) {
+        mkdirSync(join(d, dir, name), { recursive: true });
+        writeFileSync(join(d, dir, name, "SKILL.md"), `---\nname: ${name}\ndescription: ${name} skill\n---\nB\n`);
+      }
+    });
+    const one = await cmdAdd(e.ctx, { name: "one", spec: src, paths: ["scientific/a"] });
+    assert.equal(one.kept, false);
+    assert.deepEqual(one.def, { local: src, path: "scientific/a" });
+    assert.equal(one.report.error, undefined);
+    const two = await cmdAdd(e.ctx, { name: "two", spec: src, paths: ["scientific/b", "scientific/a"], project: true });
+    assert.deepEqual(two.def, { local: src, path: ["scientific/b", "scientific/a"] });
+    assert.deepEqual(e.readUserCfg().sources, { one: { local: src, path: "scientific/a" } });
+    const projCfg = JSON.parse(readFileSync(join(e.projectDir, ".claude/skilletor.json"), "utf8"));
+    assert.deepEqual(projCfg.sources, { two: { local: src, path: ["scientific/b", "scientific/a"] } });
+    const loaded = loadConfig({ home: e.home, projectDir: e.projectDir }).sources;
+    assert.deepEqual([loaded.get("one")?.path, loaded.get("two")?.path], ["scientific/a", ["scientific/b", "scientific/a"]]);
+    assert.deepEqual((await cmdAvailable(e.ctx, { source: "one" })).map((i) => i.name), ["alpha"]);
+    assert.deepEqual((await cmdAvailable(e.ctx, { source: "two" })).map((i) => i.name), ["alpha", "beta"]);
+    const trust = JSON.parse(readFileSync(join(e.ctx.stateRoot, "trust.json"), "utf8"));
+    assert.deepEqual(Object.keys(trust).sort(), ["one", "two"]);
+    for (const t of Object.values(trust) as Record<string, unknown>[]) assert.equal(t.path, undefined, "trust binds no path");
+
+    // A link to a ref without a directory takes --path: git, the link's ref, the paths.
+    const git = "https://github.com/K-Dense-AI/claude-scientific-skills";
+    const linked = await cmdAdd(e.ctx, { name: "kd", spec: `${git}/tree/v2.1`, paths: ["scientific-skills/a", "scientific-skills/b"] });
+    assert.deepEqual(linked.def, { git, ref: "v2.1", path: ["scientific-skills/a", "scientific-skills/b"] });
+    assert.deepEqual(Object.keys(linked.def), ["git", "ref", "path"]);
+  } finally {
+    e.cleanup();
+  }
+});
+
+// Asserts: a link into a directory already names the source's path, so --path beside it is a
+// CommandError naming both and the way out, before anything is written or trusted; a --path
+// config load would refuse (absolute, "..", the source root, empty) is load's own words, nothing
+// written.
+test("add --path is refused beside a directory link and where config load refuses the path", async () => {
+  const e = env();
+  try {
+    const spec = "https://github.com/Getty/karr/tree/main/skills";
+    await assert.rejects(() => cmdAdd(e.ctx, { spec, paths: ["other"] }), (err: unknown) => {
+      assert.ok(err instanceof CommandError, String(err));
+      assert.equal((err as Error).message,
+        `cannot add ${spec} with --path: the link already names the directory "skills"; nothing was changed. ` +
+        `Give the directories either in the link or with --path beside a link to the repository or its ref.`);
+      return true;
+    });
+    const cases: [string[], string][] = [
+      [["/etc"], `sources.karr.path "/etc" must not be absolute (it is relative to the source root)`],
+      [["skills", "../x"], `sources.karr.path[1] "../x" must not contain ".."`],
+      [["./"], `sources.karr.path "./" must not be the source root (name the directories its skills lie in)`],
+      [[""], `sources.karr.path "" must not be empty (omit "path" for the default layout)`],
+    ];
+    for (const [paths, problem] of cases) {
+      await assert.rejects(() => cmdAdd(e.ctx, { spec: "https://github.com/Getty/karr", paths, project: true }), (err: unknown) => {
+        assert.ok(err instanceof CommandError, `${paths}: ${String(err)}`);
+        assert.equal((err as Error).message, `cannot add https://github.com/Getty/karr: ${problem}; nothing was changed`);
+        return true;
+      });
+    }
+    assert.equal(existsSync(e.userCfgPath), false, "no user config written");
+    assert.equal(existsSync(join(e.projectDir, ".claude", "skilletor.json")), false, "no project config written");
+    assert.equal(existsSync(join(e.ctx.stateRoot, "trust.json")), false, "nothing trusted");
+  } finally {
+    e.cleanup();
+  }
+});
+
+// Asserts: like a link's path (k126), --path keeps a same-address entry only when its `path`
+// names the same directories – a string or a list, in any order, written with "./" or a
+// trailing "/" – and is otherwise the CommandError naming both and the command to repeat with
+// its --path; config byte-identical, nothing trusted.
+test("add --path keeps a same-address entry only with the same directories", async () => {
+  const e = env();
+  try {
+    const git = "https://github.com/Getty/karr";
+    const out = (paths: string) => `nothing was changed. Set its "path" by hand, add it under another name ` +
+      `(skilletor add <name> Getty/karr${paths}) or remove the source first (skilletor source remove karr).`;
+    const refused: [Record<string, unknown>, string[], string, string][] = [
+      [{ git }, ["a"], "with no path", `path "a"`],
+      [{ git, path: "a" }, ["a", "b"], `with path "a"`, `path ["a","b"]`],
+      [{ git, path: ["a", "c"] }, ["a", "b"], `with path ["a","c"]`, `path ["a","b"]`],
+    ];
+    for (const [entry, paths, has, want] of refused) {
+      const raw = `{ "sources": { "karr": ${JSON.stringify(entry)} } }\n`;
+      writeFileSync(e.userCfgPath, raw);
+      await assert.rejects(() => cmdAdd(e.ctx, { spec: "Getty/karr", paths }), (err: unknown) => {
+        assert.ok(err instanceof CommandError, String(err));
+        assert.equal((err as Error).message,
+          `source "karr" in ${e.userCfgPath} is git ${git} ${has}, not ${want}; ${out(paths.map((p) => ` --path ${p}`).join(""))}`);
+        return true;
+      });
+      assert.equal(readFileSync(e.userCfgPath, "utf8"), raw, `${has}: config byte-identical`);
+      assert.equal(existsSync(join(e.ctx.stateRoot, "trust.json")), false, `${has}: nothing trusted`);
+    }
+    for (const [path, paths] of [["a", ["./a/"]], [["b", "a"], ["a", "b"]], [["./a", "b/"], ["b", "a"]]] as const) {
+      const raw = JSON.stringify({ sources: { karr: { git, path } } });
+      writeFileSync(e.userCfgPath, raw);
+      const kept = await cmdAdd(e.ctx, { spec: "Getty/karr", paths: [...paths] });
+      assert.equal(kept.kept, true, JSON.stringify(path));
+      assert.deepEqual(kept.def, { git, path });
+      assert.equal(readFileSync(e.userCfgPath, "utf8"), raw, "kept entry byte-identical");
+    }
+  } finally {
+    e.cleanup();
+  }
+});
+
 test("install adds the entry with an auto-detected type and syncs", async () => {
   const e = env();
   try {

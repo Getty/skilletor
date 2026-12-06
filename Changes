@@ -1,6 +1,13 @@
 Revision history for skilletor and Skilletor, its Perl distribution
 
 {{$NEXT}}
+  - Install: package.json lists no runtime dependency any more (nunjucks is a
+    devDependency; dist/ bundles it). Claude Code no longer reports "The
+    packages it lists were not installed, because it needs bun" on install.
+  - add: --path <dir> (repeatable) limits a source to the skills beneath
+    those directories, written as the entry's "path" (a string for one, a
+    list for several). Not with a link into a directory, which names one
+    already.
 
 1.0.0-rc.3     2026-12-05 17:47:01Z
   - Beta release candidate for the getty-next marketplace; 1.0.0 follows

@@ -27,6 +27,8 @@ Options:
   --scope <s>           user | project | all (default: all; sync, check, status)
   --project             Edit the project config instead of the user config
                         (add, install, uninstall, source remove)
+  --path <dir>          add: offer only the skills beneath <dir> of the
+                        source (repeatable; not with a link into a directory)
   --json                Machine-readable output
                         (sync, check, status, source list, available)
   --force               sync: adopt foreign files on conflict;

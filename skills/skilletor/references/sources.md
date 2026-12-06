@@ -15,8 +15,8 @@ set `ref` by hand); a file link or any other page (`/issues`) is refused.
 
 `add` never replaces a source: the same address again keeps the entry as written (`ref`,
 `path`, `local` stay) and syncs. Exit 1, nothing changed or trusted, when config load
-refuses that entry (a hand-written `"ref": ""`: fix it by hand), a tree link pins a ref or
-path the entry lacks (set it by hand or use another name) or the name has another address
+refuses that entry (a hand-written `"ref": ""`: fix it by hand), a tree link or `--path`
+pins a ref or path the entry lacks (set it by hand or use another name) or the name has another address
 (use another name); `source remove <name>` first gets past all three. `source remove` also
 drops an entry config load refuses (an `http://` url) unless load refuses more (then exit 1,
 config untouched).
@@ -48,8 +48,12 @@ after that directory (a category `skills/research` or one skill `skills/research
 too; skilletor's installed copies are skipped). `path` replaces the layout above: that
 source then offers those skills only — no agents, rules, bundles, `plugin.json` or `.claude/`
 items. The same name in two directories (case ignored) is an error of that skill alone (as
-`f` beside `f.njk` in one item is). `add` has no option for it: a link
-into a directory sets it, anything else is edited into the entry. (That example source is
+`f` beside `f.njk` in one item is). `add` writes it: a link into a
+directory sets that one, `--path <dir>` (repeatable) the directories given for any address —
+one as a string, several as a list (`skilletor add hermes NousResearch/hermes-agent --path
+skills --path optional-skills` writes the entry above). `--path` beside a link into a
+directory: exit 1, nothing changed. An entry kept by `add` must name the same directories
+(order and `./` aside). (That example source is
 for Claude Code and Codex: under target `hermes` its skills collide with Hermes' own copies
 and none loads.)
 

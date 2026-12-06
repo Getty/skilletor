@@ -52,6 +52,8 @@ Options:
   --scope <s>           user | project | all (default: all; sync, check, status)
   --project             Edit the project config instead of the user config
                         (add, install, uninstall, source remove)
+  --path <dir>          add: offer only the skills beneath <dir> of the
+                        source (repeatable; not with a link into a directory)
   --json                Machine-readable output
                         (sync, check, status, source list, available)
   --force               sync: adopt foreign files on conflict;
@@ -69,6 +71,9 @@ interface Flags {
   force: boolean;
   project: boolean;
   projectDir?: string;
+  /** `--path` values in the order given; `pathMissing`: a `--path` came last, with no value. */
+  paths: string[];
+  pathMissing: boolean;
   /** Every option given, by name (`--scope=user` → `--scope`), in order. */
   options: string[];
   rest: string[];
@@ -80,7 +85,7 @@ const ACCEPTED: Record<string, string[]> = {
   sync: ["--scope", "--json", "--force"],
   check: ["--scope", "--json"],
   status: ["--scope", "--json"],
-  add: ["--project"],
+  add: ["--project", "--path"],
   "source list": ["--json"],
   "source remove": ["--project", "--force"],
   available: ["--json"],
@@ -99,7 +104,7 @@ function unknownOption(cmd: string, flags: Flags): string | undefined {
 }
 
 function parseFlags(args: string[]): Flags {
-  const flags: Flags = { scope: "all", json: false, force: false, project: false, options: [], rest: [] };
+  const flags: Flags = { scope: "all", json: false, force: false, project: false, paths: [], pathMissing: false, options: [], rest: [] };
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
     if (a.startsWith("-")) flags.options.push(a.startsWith("--") ? a.replace(/=.*/s, "") : a);
@@ -110,6 +115,10 @@ function parseFlags(args: string[]): Flags {
     else if (a.startsWith("--scope=")) flags.scope = a.slice(8) as Flags["scope"];
     else if (a === "--project-dir") flags.projectDir = args[++i];
     else if (a.startsWith("--project-dir=")) flags.projectDir = a.slice(14);
+    else if (a === "--path") {
+      if (i + 1 < args.length) flags.paths.push(args[++i]!);
+      else flags.pathMissing = true;
+    } else if (a.startsWith("--path=")) flags.paths.push(a.slice(7));
     else flags.rest.push(a);
   }
   return flags;
@@ -275,13 +284,17 @@ export async function run(argv: string[]): Promise<number> {
         return r.error ? 2 : 0;
       }
       case "add": {
+        if (flags.pathMissing) {
+          process.stderr.write("skilletor: --path needs a directory\n");
+          return 2;
+        }
         if (flags.rest.length === 0) {
           process.stderr.write("skilletor: add needs a source spec\n");
           return 2;
         }
         const name = flags.rest.length >= 2 ? flags.rest[0] : undefined;
         const spec = flags.rest.length >= 2 ? flags.rest[1]! : flags.rest[0]!;
-        const r = await cmdAdd(ctx, { name, spec, project: flags.project });
+        const r = await cmdAdd(ctx, { name, spec, project: flags.project, paths: flags.paths });
         const def = JSON.stringify(r.def);
         printLines(process.stdout, [r.kept ? `source ${r.name} already added (${def}), kept as is` : `added source ${r.name} (${def})`]);
         // A kept entry wrote nothing to the config: sync's own message holds.

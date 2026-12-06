@@ -408,7 +408,8 @@ remove <name>` first. A GitHub tree link (`…/tree/<ref>`) pins that ref; the s
 already configured without it or with another ref fails the same way — set `ref` by hand.
 A link into a directory (`…/tree/<ref>/<dir>`) stores that directory as the source's `path`
 as well, and an entry with no `path` or another one fails likewise — set `path` by hand or
-pass a name. A file link (`…/blob/…`) is refused: a source is a repository or directories of
+pass a name; `--path <dir>` does the same for the repository's address (see [Skills
+elsewhere](#skills-elsewhere-path)). A file link (`…/blob/…`) is refused: a source is a repository or directories of
 it, not a file. So is any other page (`…/issues`, `…/pulls`, `…/releases`), naming the
 repository to add instead. A link's `?query` and `#anchor` are dropped, and `%`-escapes in
 its ref and path decoded (`…/tree/main/my%20skills` → `path: my skills`). Every GitHub form
@@ -484,10 +485,19 @@ skilletor's own `.gitignore` is a copy a sync installed there and is passed over
 - The whole repository is still cloned (shallow); `path` narrows what is offered, not what is
   fetched.
 
-A GitHub link into a directory sets it for you — `skilletor add
+`add` sets it for you. A GitHub link into a directory — `skilletor add
 https://github.com/NousResearch/hermes-agent/tree/main/optional-skills` stores `ref: main`
-and `path: optional-skills`; a list of paths, or a `path` without a `ref`, is written into
-the entry by hand.
+and `path: optional-skills`. For any address, `--path <dir>` (repeatable) writes the
+directories given: one as a string, several as a list in the order given —
+
+```bash
+skilletor add hermes NousResearch/hermes-agent --path skills --path optional-skills
+```
+
+writes the entry above. `--path` beside a link into a directory is an error (exit 1, nothing
+changed): the link already names one; give the directories either way, not both. An entry of
+that name with the same address but other directories fails as for a link; the same
+directories in another order or spelling (`./skills/`) keep it.
 
 ## Declaring what you want
 
@@ -1337,6 +1347,7 @@ shared remote; manage-skills remains for hardlinked local sharing.
 
 ```
 skilletor add [name] <spec> [--project]   # add a source (resolves shorthand, trusts it), then sync
+skilletor add [name] <spec> --path <dir> [--path <dir>]...   # offer only the skills beneath those directories
 skilletor source list [--json] | source remove <name> [--project] [--force]   # --force: even with installed items
 skilletor available [source] [--json]     # catalog of trusted sources
 skilletor install <item>... [--project]   # name@source (type:name@source if ambiguous), then sync

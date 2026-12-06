@@ -73,11 +73,13 @@ const TYPE_DIR: Record<ItemType, string> = { skill: "skills", agent: "agents", r
  * a kept entry it would refuse (k116: a hand-written `ref: ""`) before it is trusted. A spec
  * that pins a ref (k119: a GitHub tree link) writes it as `ref` and keeps an entry only at it;
  * one that names a path too (k126: a link into a subdirectory) writes it as `path` and keeps
- * an entry only with that `path`.
+ * an entry only with that `path`. `paths` (`--path`, repeatable) writes `path` too – one as a
+ * string, several as a list – keeps an entry only with the same directories, and is refused
+ * beside a link into a subdirectory, which already names one.
  */
 export async function cmdAdd(
   ctx: CommandContext,
-  args: { name?: string; spec: string; project?: boolean },
+  args: { name?: string; spec: string; project?: boolean; paths?: string[] },
 ): Promise<{ name: string; def: SourceDef; kept: boolean; report: SyncReport }> {
   if (args.name !== undefined && !isSourceName(args.name)) {
     throw new CommandError(`source name ${JSON.stringify(args.name)} is not valid (${SOURCE_NAME_RULE}); nothing was changed`);
@@ -88,7 +90,17 @@ export async function cmdAdd(
   let def: SourceDef =
     resolved.kind === "git" ? { git: resolved.value } : resolved.kind === "url" ? { url: resolved.value } : { local: resolved.value };
   if (resolved.ref !== undefined) def.ref = resolved.ref;
-  if (resolved.path !== undefined) def.path = resolved.path;
+  const given = args.paths ?? [];
+  const pathFlags = given.map((p) => ` --path ${p}`).join("");
+  if (given.length > 0 && resolved.path !== undefined) {
+    throw new CommandError(
+      `cannot add ${args.spec} with --path: the link already names the directory ${JSON.stringify(resolved.path)}; ` +
+        `nothing was changed. Give the directories either in the link or with --path beside a link to the ` +
+        `repository or its ref.`,
+    );
+  }
+  const wanted: string | string[] | undefined = resolved.path ?? (given.length === 0 ? undefined : given.length === 1 ? given[0]! : [...given]);
+  if (wanted !== undefined) def.path = wanted;
   const invalid = loadRefusal(name, def);
   if (invalid !== undefined) throw new CommandError(`cannot add ${args.spec}: ${invalid}; nothing was changed`);
 
@@ -96,10 +108,11 @@ export async function cmdAdd(
   const kept = existing !== undefined;
   if (kept) {
     const flag = args.project ? " --project" : "";
+    const again = `${args.spec}${pathFlags}${flag}`;
     if (!sameAddress(ctx, name, existing, resolved)) {
       throw new CommandError(
         `source "${name}" in ${path} is ${addressText(existing)}, not ${resolved.kind} ${resolved.value}; ` +
-          `nothing was changed. Add it under another name (skilletor add <name> ${args.spec}${flag}) ` +
+          `nothing was changed. Add it under another name (skilletor add <name> ${again}) ` +
           `or remove the source first (skilletor source remove ${name}${flag}).`,
       );
     }
@@ -109,17 +122,17 @@ export async function cmdAdd(
       throw new CommandError(
         `source "${name}" in ${path} is ${addressText(existing)} ` +
           `${has === undefined || has === null ? "with no ref" : `with ref ${JSON.stringify(has)}`}, not ref ${JSON.stringify(resolved.ref)}; ` +
-          `nothing was changed. Set its "ref" by hand, add it under another name (skilletor add <name> ${args.spec}${flag}) ` +
+          `nothing was changed. Set its "ref" by hand, add it under another name (skilletor add <name> ${again}) ` +
           `or remove the source first (skilletor source remove ${name}${flag}).`,
       );
     }
-    // So is a spec's path (k126): the entry would go on offering what lies elsewhere in the repo.
+    // So is a spec's path (k126) or --path: the entry would go on offering what lies elsewhere in the repo.
     const lies = (existing as Record<string, unknown>).path;
-    if (resolved.path !== undefined && !samePaths(lies, resolved.path)) {
+    if (wanted !== undefined && !samePaths(lies, wanted)) {
       throw new CommandError(
         `source "${name}" in ${path} is ${addressText(existing)} ` +
-          `${lies === undefined ? "with no path" : `with path ${JSON.stringify(lies)}`}, not path ${JSON.stringify(resolved.path)}; ` +
-          `nothing was changed. Set its "path" by hand, add it under another name (skilletor add <name> ${args.spec}${flag}) ` +
+          `${lies === undefined ? "with no path" : `with path ${JSON.stringify(lies)}`}, not path ${JSON.stringify(wanted)}; ` +
+          `nothing was changed. Set its "path" by hand, add it under another name (skilletor add <name> ${again}) ` +
           `or remove the source first (skilletor source remove ${name}${flag}).`,
       );
     }
@@ -146,17 +159,22 @@ const DEF_KEYS = ["git", "ref", "url", "local", "path"];
 /** The keys of an entry that name a backend's address. */
 const ADDRESS_KEYS = ["git", "url", "local"];
 
-/** Does an entry's `path`, as written, name the one directory `path`? A string or a list of
- *  one, compared by segments (`./skills/` is `skills`); anything else – a longer list, a value
- *  load refuses – does not. */
-function samePaths(entry: unknown, path: string): boolean {
-  if (typeof entry !== "string" && !(Array.isArray(entry) && entry.length === 1 && typeof entry[0] === "string")) return false;
-  const segments = (p: string) => {
-    const s = innerSegments(p);
-    return typeof s === "string" ? undefined : s.join("/");
+/** Does an entry's `path`, as written, name the directories `wanted` names? Both a string or
+ *  a list, compared as sets of directories by segments (`./skills/` is `skills`, order aside);
+ *  a value load refuses never matches. */
+function samePaths(entry: unknown, wanted: string | string[]): boolean {
+  const dirs = (value: unknown): string | undefined => {
+    if (typeof value !== "string" && !(Array.isArray(value) && value.length > 0)) return undefined;
+    const out = new Set<string>();
+    for (const p of pathList(value as string | string[]) as unknown[]) {
+      const s = typeof p === "string" ? innerSegments(p) : "root";
+      if (typeof s === "string") return undefined;
+      out.add(s.join("/"));
+    }
+    return [...out].sort().join("\n");
   };
-  const mine = segments(pathList(entry as string | string[])[0]!);
-  return mine !== undefined && mine === segments(path);
+  const mine = dirs(entry);
+  return mine !== undefined && mine === dirs(wanted);
 }
 
 /** Why config load would refuse source `name` defined as `def` (`sources.<name>.url … must be

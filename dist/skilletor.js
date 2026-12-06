@@ -13329,8 +13329,14 @@ async function cmdAdd(ctx, args) {
   let def = resolved.kind === "git" ? { git: resolved.value } : resolved.kind === "url" ? { url: resolved.value } : { local: resolved.value };
   if (resolved.ref !== undefined)
     def.ref = resolved.ref;
-  if (resolved.path !== undefined)
-    def.path = resolved.path;
+  const given = args.paths ?? [];
+  const pathFlags = given.map((p) => ` --path ${p}`).join("");
+  if (given.length > 0 && resolved.path !== undefined) {
+    throw new CommandError(`cannot add ${args.spec} with --path: the link already names the directory ${JSON.stringify(resolved.path)}; ` + `nothing was changed. Give the directories either in the link or with --path beside a link to the ` + `repository or its ref.`);
+  }
+  const wanted = resolved.path ?? (given.length === 0 ? undefined : given.length === 1 ? given[0] : [...given]);
+  if (wanted !== undefined)
+    def.path = wanted;
   const invalid = loadRefusal(name, def);
   if (invalid !== undefined)
     throw new CommandError(`cannot add ${args.spec}: ${invalid}; nothing was changed`);
@@ -13338,16 +13344,17 @@ async function cmdAdd(ctx, args) {
   const kept = existing !== undefined;
   if (kept) {
     const flag = args.project ? " --project" : "";
+    const again = `${args.spec}${pathFlags}${flag}`;
     if (!sameAddress(ctx, name, existing, resolved)) {
-      throw new CommandError(`source "${name}" in ${path} is ${addressText(existing)}, not ${resolved.kind} ${resolved.value}; ` + `nothing was changed. Add it under another name (skilletor add <name> ${args.spec}${flag}) ` + `or remove the source first (skilletor source remove ${name}${flag}).`);
+      throw new CommandError(`source "${name}" in ${path} is ${addressText(existing)}, not ${resolved.kind} ${resolved.value}; ` + `nothing was changed. Add it under another name (skilletor add <name> ${again}) ` + `or remove the source first (skilletor source remove ${name}${flag}).`);
     }
     const has = existing.ref;
     if (resolved.ref !== undefined && has !== resolved.ref) {
-      throw new CommandError(`source "${name}" in ${path} is ${addressText(existing)} ` + `${has === undefined || has === null ? "with no ref" : `with ref ${JSON.stringify(has)}`}, not ref ${JSON.stringify(resolved.ref)}; ` + `nothing was changed. Set its "ref" by hand, add it under another name (skilletor add <name> ${args.spec}${flag}) ` + `or remove the source first (skilletor source remove ${name}${flag}).`);
+      throw new CommandError(`source "${name}" in ${path} is ${addressText(existing)} ` + `${has === undefined || has === null ? "with no ref" : `with ref ${JSON.stringify(has)}`}, not ref ${JSON.stringify(resolved.ref)}; ` + `nothing was changed. Set its "ref" by hand, add it under another name (skilletor add <name> ${again}) ` + `or remove the source first (skilletor source remove ${name}${flag}).`);
     }
     const lies = existing.path;
-    if (resolved.path !== undefined && !samePaths(lies, resolved.path)) {
-      throw new CommandError(`source "${name}" in ${path} is ${addressText(existing)} ` + `${lies === undefined ? "with no path" : `with path ${JSON.stringify(lies)}`}, not path ${JSON.stringify(resolved.path)}; ` + `nothing was changed. Set its "path" by hand, add it under another name (skilletor add <name> ${args.spec}${flag}) ` + `or remove the source first (skilletor source remove ${name}${flag}).`);
+    if (wanted !== undefined && !samePaths(lies, wanted)) {
+      throw new CommandError(`source "${name}" in ${path} is ${addressText(existing)} ` + `${lies === undefined ? "with no path" : `with path ${JSON.stringify(lies)}`}, not path ${JSON.stringify(wanted)}; ` + `nothing was changed. Set its "path" by hand, add it under another name (skilletor add <name> ${again}) ` + `or remove the source first (skilletor source remove ${name}${flag}).`);
     }
     const refused = loadRefusal(name, existing, path);
     if (refused !== undefined) {
@@ -13363,15 +13370,22 @@ async function cmdAdd(ctx, args) {
 }
 var DEF_KEYS = ["git", "ref", "url", "local", "path"];
 var ADDRESS_KEYS = ["git", "url", "local"];
-function samePaths(entry, path) {
-  if (typeof entry !== "string" && !(Array.isArray(entry) && entry.length === 1 && typeof entry[0] === "string"))
-    return false;
-  const segments = (p) => {
-    const s = innerSegments(p);
-    return typeof s === "string" ? undefined : s.join("/");
+function samePaths(entry, wanted) {
+  const dirs = (value) => {
+    if (typeof value !== "string" && !(Array.isArray(value) && value.length > 0))
+      return;
+    const out = new Set;
+    for (const p of pathList(value)) {
+      const s = typeof p === "string" ? innerSegments(p) : "root";
+      if (typeof s === "string")
+        return;
+      out.add(s.join("/"));
+    }
+    return [...out].sort().join(`
+`);
   };
-  const mine = segments(pathList(entry)[0]);
-  return mine !== undefined && mine === segments(path);
+  const mine = dirs(entry);
+  return mine !== undefined && mine === dirs(wanted);
 }
 function loadRefusal(name, def, file) {
   try {
@@ -14271,6 +14285,8 @@ Options:
   --scope <s>           user | project | all (default: all; sync, check, status)
   --project             Edit the project config instead of the user config
                         (add, install, uninstall, source remove)
+  --path <dir>          add: offer only the skills beneath <dir> of the
+                        source (repeatable; not with a link into a directory)
   --json                Machine-readable output
                         (sync, check, status, source list, available)
   --force               sync: adopt foreign files on conflict;
@@ -14285,7 +14301,7 @@ var ACCEPTED = {
   sync: ["--scope", "--json", "--force"],
   check: ["--scope", "--json"],
   status: ["--scope", "--json"],
-  add: ["--project"],
+  add: ["--project", "--path"],
   "source list": ["--json"],
   "source remove": ["--project", "--force"],
   available: ["--json"],
@@ -14301,7 +14317,7 @@ function unknownOption(cmd, flags) {
   return flags.options.find((o) => o !== "--project-dir" && !accepted.includes(o));
 }
 function parseFlags(args) {
-  const flags = { scope: "all", json: false, force: false, project: false, options: [], rest: [] };
+  const flags = { scope: "all", json: false, force: false, project: false, paths: [], pathMissing: false, options: [], rest: [] };
   for (let i = 0;i < args.length; i++) {
     const a = args[i];
     if (a.startsWith("-"))
@@ -14320,6 +14336,13 @@ function parseFlags(args) {
       flags.projectDir = args[++i];
     else if (a.startsWith("--project-dir="))
       flags.projectDir = a.slice(14);
+    else if (a === "--path") {
+      if (i + 1 < args.length)
+        flags.paths.push(args[++i]);
+      else
+        flags.pathMissing = true;
+    } else if (a.startsWith("--path="))
+      flags.paths.push(a.slice(7));
     else
       flags.rest.push(a);
   }
@@ -14470,6 +14493,11 @@ async function run(argv) {
         return r.error ? 2 : 0;
       }
       case "add": {
+        if (flags.pathMissing) {
+          process.stderr.write(`skilletor: --path needs a directory
+`);
+          return 2;
+        }
         if (flags.rest.length === 0) {
           process.stderr.write(`skilletor: add needs a source spec
 `);
@@ -14477,7 +14505,7 @@ async function run(argv) {
         }
         const name = flags.rest.length >= 2 ? flags.rest[0] : undefined;
         const spec = flags.rest.length >= 2 ? flags.rest[1] : flags.rest[0];
-        const r = await cmdAdd(ctx, { name, spec, project: flags.project });
+        const r = await cmdAdd(ctx, { name, spec, project: flags.project, paths: flags.paths });
         const def = JSON.stringify(r.def);
         printLines(process.stdout, [r.kept ? `source ${r.name} already added (${def}), kept as is` : `added source ${r.name} (${def})`]);
         if (r.report.error)
