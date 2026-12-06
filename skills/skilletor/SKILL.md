@@ -23,10 +23,13 @@ description: "skilletor CLI — installs and updates skills, agents and rules fr
 ## Do not hand-edit a managed file — change it in the source
 
 Files skilletor owns are **build artifacts**: every `sync` re-renders them from the source
-and overwrites local edits (the report names each). Edit the item **in its source**, commit and
-push (move a pinned `ref`), then `sync`. Sources are git URLs — a `local` one installs uncommitted
-work. To test unpushed: `"shared": { "local": "~/dev/skills" }` under `sources` in the repo's
-`skilletor.local.json` overrides it there (trusted, project scope) — remove it and re-`sync` after.
+and overwrites local edits (the report names each). Edit the item **in its source**, commit,
+push, then `sync` — a source pinned to a tag or commit needs its `ref` set to the new one first.
+Sources are git URLs (GitHub: `https://` with a `ref`; else the real remote); a `local` one installs
+uncommitted work. To test unpushed: `"shared": { "local": "~/dev/skills" }` under `sources` in
+`<project>/.claude/skilletor.local.json` (trusted) — it reaches only that project's items, so list
+a user-scope item under `install` there too. Remove it, then `sync` back to git: an untrusted
+project source first asks for `skilletor trust <name>`, and the test copy stays until then.
 
 | Type (under `~` or the project root) | Claude Code | Codex (`$CODEX_HOME` defaults to `~/.codex`) |
 |---|---|---|

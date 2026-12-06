@@ -4,7 +4,10 @@ Revision history for skilletor and Skilletor, its Perl distribution
   - Docs: the skilletor skill and the README tell to keep sources as git
     URLs, never a local directory (a local source installs the uncommitted
     work tree on the next sync), and to test an unpushed change through a
-    temporary `local` entry in the project's .claude/skilletor.local.json.
+    temporary `local` entry in the project's .claude/skilletor.local.json
+    (it reaches only that project's items; a user-scope item is tried by
+    listing it under `install` in the same file). A source pinned to a tag
+    or commit gets a pushed change once its `ref` names the new one.
   - source list: a source whose backend comes from the project's
     .claude/skilletor.local.json shows as [local] (`"origin": "local"` with
     --json) instead of [user].

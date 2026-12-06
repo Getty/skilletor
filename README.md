@@ -790,17 +790,23 @@ defaults); project and local vars switch items installed in project scope.
 ## Authoring mode
 
 Maintaining a source? It stays declared by its git address; a change reaches every machine
-once it is committed and pushed, with the next check. To try a change before you push it,
-override the same-named source with your checkout in one project's
-`.claude/skilletor.local.json` (machine-local, not committed):
+with the next check once it is committed and pushed — for a source pinned to a tag or commit,
+once its `ref` names the new one. To try a change before you push it, override the same-named
+source with your checkout in one project's `.claude/skilletor.local.json` (machine-local, not
+committed):
 
 ```json
 { "sources": { "shared": { "local": "~/dev/skills" } } }
 ```
 
 While that directory exists, skilletor reads it directly and re-renders on every sync in
-that project — uncommitted edits included. Remove the entry once the change is pushed.
-Installed files are build artifacts; there are no hardlinks.
+that project — uncommitted edits included. The override reaches only the items installed in
+that project: your user-scope items resolve against your user config's sources and stay on
+git, so to try one of them, list it under `install` in the same file. Remove the entry once
+the change is pushed; the next sync goes back to the git address. If you never trusted the
+project's source by that address, the sync first asks for `skilletor trust <name>`, and the
+test version stays installed until you do. Installed files are build artifacts; there are no
+hardlinks.
 
 ## Git & your own skills
 
