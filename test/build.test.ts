@@ -17,8 +17,9 @@ function copyCheckout(checkout: string) {
   }
 }
 
-/** Copy what the bundle holds – the runtime dependencies (nunjucks and what it requires) and the
- *  SDK the hook entry is built on (k280, a build-time dependency) – into the checkout's node_modules. */
+/** Copy what the bundle holds – nunjucks and what it requires, and the SDK the hook entry is
+ *  built on (k280) – into the checkout's node_modules. Both are devDependencies: the bundle
+ *  carries them, so the plugin lists no runtime dependency a host would try to install. */
 function copyRuntimeDeps(checkout: string) {
   const seen = new Set<string>();
   const copy = (name: string) => {
@@ -29,8 +30,7 @@ function copyRuntimeDeps(checkout: string) {
     const pkg = JSON.parse(readFileSync(join(from, "package.json"), "utf8"));
     for (const dep of Object.keys(pkg.dependencies ?? {})) copy(dep);
   };
-  const root = JSON.parse(readFileSync(join(repo, "package.json"), "utf8"));
-  for (const dep of [...Object.keys(root.dependencies), "@getty/agent-bun-runtime"]) copy(dep);
+  for (const dep of ["nunjucks", "@getty/agent-bun-runtime"]) copy(dep);
 }
 
 function runScript(checkout: string, script: string, ...args: string[]) {

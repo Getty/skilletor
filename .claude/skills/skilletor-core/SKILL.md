@@ -137,8 +137,10 @@ when adding item types, harnesses or changing the report.
   Git Bash and PowerShell), `hooks/codex-hooks.json` and the Hermes adapter (`.sh`, on Windows
   `.ps1`), each ending `hook <event> <host>` (host positional; `--harness` is the deprecated
   spelling); `bin/skilletor` wraps the `.sh`. Their exit 1 before skilletor runs: `skilletor-rules.md` Hazards.
-- `dist/` bundles two packages: Nunjucks (`dependencies`) and the hook SDK
-  `@getty/agent-bun-runtime` (devDependency, pinned exactly). Adding another is a design decision.
+- `dist/` bundles two packages, both `devDependencies`: Nunjucks and the hook SDK
+  `@getty/agent-bun-runtime` (pinned exactly); adding another is a design decision. No
+  `dependencies`, `optionalDependencies`, `peerDependencies`, `workspaces`: with any, Claude Code
+  reports "needs bun" for the cached plugin where bun is missing (`test/manifest.test.ts`).
 - Public artifacts (code, comments, docs, README, this skill) are English.
 
 ## Verify — every code change

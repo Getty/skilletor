@@ -20,6 +20,20 @@ test("package.json and the Codex manifest carry one version, the Claude manifest
   assert.equal(codex.version, pkg.version);
 });
 
+// rc.4: Claude Code (2.1.337) checks a plugin with package.json and bun.lock for packages to
+// install when its package.json lists any under `dependencies`, `optionalDependencies`,
+// `peerDependencies` or `workspaces`; without bun on the machine it reported "The packages it
+// lists were not installed, because it needs bun". The bundle carries everything it runs, so
+// none of these fields may list a package: nunjucks and the SDK are devDependencies.
+test("package.json lists no package a plugin host would install: the bundle carries them", () => {
+  for (const field of ["dependencies", "optionalDependencies", "peerDependencies", "workspaces"]) {
+    assert.equal(field in pkg, false, `package.json has "${field}"`);
+  }
+  const dev = pkg.devDependencies as Record<string, string>;
+  assert.equal(typeof dev.nunjucks, "string", "nunjucks is a devDependency (bundled)");
+  assert.equal(typeof dev["@getty/agent-bun-runtime"], "string", "the SDK is a devDependency (bundled)");
+});
+
 test("every path a manifest references exists", () => {
   for (const [label, m] of [["claude", claude], ["codex", codex]] as const) {
     for (const key of ["skills", "hooks"]) {
