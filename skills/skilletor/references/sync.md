@@ -95,7 +95,7 @@ every marketplace an enabled plugin there needs. The report says
   (unlike an unresolved project scope): items sync normally, and it writes neither targets nor
   provenance. Set explicit project `targets`, then sync; this intentional skip is not `check` drift.
 - Standalone CLI without the plugin: no marketplace is known — merge by hand:
-  `{ "extraKnownMarketplaces": { "getty": { "source": { "source": "github", "repo": "Getty/marketplace" } } }, "enabledPlugins": { "skilletor@getty": true } }`.
+  `{ "extraKnownMarketplaces": { "getty": { "source": { "source": "git", "url": "https://github.com/Getty/marketplace.git" } } }, "enabledPlugins": { "skilletor@getty": true } }`.
 - Codex has no such file: Codex users install the plugin themselves.
 
 ## Into the plugin — a skill the plugin repo ships

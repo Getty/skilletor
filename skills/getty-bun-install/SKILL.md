@@ -30,7 +30,7 @@ In the plugin's `.claude/skilletor.json` (project scope):
   "sources": {
     "agent-bun-runtime": {
       "git": "https://github.com/Getty/agent-bun-runtime",
-      "ref": "v0.3.0-rc.2",
+      "ref": "v0.3.0",
       "path": "skills"
     }
   },
@@ -55,8 +55,8 @@ In the plugin's `.claude/skilletor.json` (project scope):
   and every platform is served. Any other value fails the render with
   `Unable to call vars_bun_platforms_must_be_a_list_of_unique_linux_darwin_windows`.
 
-**Into the plugin** (skilletor card `k286`, on its `main` from 2026-11-27, not in a
-skilletor release yet): instead of the string, name the install as
+**Into the plugin** (skilletor card `k286`, in skilletor from its pre-release
+1.0.0-rc.1): instead of the string, name the install as
 
 ```json
 "install": { "skills": [ { "skill": "getty-bun-install@agent-bun-runtime", "into": "plugin" } ] }
@@ -248,7 +248,7 @@ and the install beside it, a `SessionStart` hook `ensure` with timeout 600:
 - The entry answers `initialize` before anything that can fail, and keeps the lifetime,
   signal and exit rules of [contract.md](../getty-bun-integration/references/contract.md),
   "Long-lived stdio server".
-- Not on Windows in 0.2.0: `getty-bun.ps1 run-mcp` fails with one line, exit 1 (`k13`).
+- Not on Windows in 0.3.0: `getty-bun.ps1 run-mcp` fails with one line, exit 1 (`k13`).
 
 `run-mcp` is executed in agent-bun-runtime CI 46055182446 (`bootstrap/test/run-mcp.test.ts`:
 the Linux and macOS legs; on Windows the `k13` failure through `-File` and the Git Bash

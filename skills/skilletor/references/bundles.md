@@ -7,8 +7,9 @@ every sync, like a wildcard.
 ## The file
 
 `bundles/<name>.yaml` or `bundles/<name>.yml` in the source — both for one name is an
-error for that bundle. skilletor's YAML subset: mappings, block and flow lists, plain and
-quoted scalars; no anchors, aliases or tags.
+error for that bundle. Read by Bun's strict YAML reader (`@getty/agent-bun-runtime/config`):
+mappings, block and flow lists, plain and quoted scalars; anchors, aliases, tags, duplicate
+keys, several documents and `? key` are refused, the error naming line and column.
 
 ```yaml
 # bundles/perl.yaml
@@ -31,9 +32,9 @@ vars:
 | `bundles` | Other bundles of **this** source, bare names only (no `@`, no patterns); nested recursively |
 | `vars` | Var defaults for the items this bundle yields |
 
-Any other key is an error. Unquoted `- *-style` in a block list fails to parse
-("anchors, aliases and tags are not supported"); inside a flow list (`[*-style]`) it works,
-but quote it anyway.
+Any other key is an error. A pattern that starts with `*` must be quoted, in a block list
+and in a flow list alike: unquoted, `- *-style` or `[*-style]` is read as an alias and fails
+(`line 3, column 5: Unresolved alias`).
 
 ## Installing
 

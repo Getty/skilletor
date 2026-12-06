@@ -29,12 +29,13 @@ On the machine it needs `git` and a POSIX `sh`; it runs on Bun, which it install
 In Claude Code, type:
 
 ```
-/plugin marketplace add Getty/marketplace
+/plugin marketplace add https://github.com/Getty/marketplace.git
 /plugin install skilletor@getty
 /reload-plugins
 ```
 
-`/reload-plugins` loads the plugin into the running session; a new session does the same. Claude
+The first line adds Getty's marketplace under the name `getty`; it is cloned over https, so
+you need no GitHub account and no SSH key. `/reload-plugins` loads the plugin into the running session; a new session does the same. Claude
 then has the bundled `skilletor` skill, and the `skilletor` command is on the `PATH` of its Bash
 tool. From the next session start on, the plugin's hooks keep your items current
 ([How it works](#how-it-works)).
@@ -44,7 +45,7 @@ tool. From the next session start on, the plugin's hooks keep your items current
 In a terminal:
 
 ```bash
-codex plugin marketplace add Getty/marketplace
+codex plugin marketplace add https://github.com/Getty/marketplace.git
 codex plugin add skilletor@getty
 ```
 
@@ -80,8 +81,8 @@ skilletor add Getty && skilletor install getty-perl-moo@getty
 
 Outside a Claude Code session the plugin's `bin/` is not on `PATH`; `install.sh` gives you a
 `skilletor` command that is. With `claude` on `PATH` it runs
-`claude plugin marketplace add Getty/marketplace` (or `marketplace update getty` when it is
-known) and `claude plugin install skilletor@getty` in user scope (or `plugin update` when it is
+`claude plugin marketplace add https://github.com/Getty/marketplace.git` (or
+`marketplace update getty` when it is known) and `claude plugin install skilletor@getty` in user scope (or `plugin update` when it is
 installed), then writes `~/.local/bin/skilletor`: a small script that looks up the plugin's
 current user-scope install in Claude Code's `installed_plugins.json` and runs its
 getty-bun starter, so plugin updates do not break it. Without Claude Code (Codex or Hermes only),
@@ -113,7 +114,7 @@ installed and only updates it.
 its modules as empty stubs, and its `skilletor` command only says where to go instead. Remove it
 with `cpanm --uninstall Skilletor` and install skilletor one of the ways above.
 
-Windows: the script is for Linux and macOS (macOS has not been run yet, see
+Windows: the script is for Linux and macOS (macOS has run on CI runners only, see
 [Status](#status)). On Windows the hooks of Claude Code and Codex and the Hermes adapter run
 through the starters in `bootstrap\`; a `skilletor` command for PowerShell or cmd is not
 there yet ([Requirements](#requirements)). A command runs there through the starter:
@@ -254,18 +255,19 @@ Every command and option: [CLI reference](#cli-reference).
 
 What is released, what is switched on, and what is tested where:
 
-- **Released.** The plugin's newest release is 0.7.0 (tag `v0.7.0`, MIT). This README
-  describes 0.8.0, which is prepared and not released yet; its CPAN spelling is `0.008000`. On
-  CPAN, `Skilletor` 0.001 is the Perl library alone: Claude Code only, no template rendering,
-  no `skilletor` command. The marketplace entries name no version, so Claude Code and Codex
-  install this repository's `main` as it stands.
+- **Released.** This README describes 0.11.0 (tag `v0.11.0`). Getty's marketplace `getty`
+  pins each plugin to its release tag, so Claude Code and Codex install that release, not
+  whatever is on `main`. The Hermes plugin is the exception: `hermes plugins install` takes
+  `main` ([The plugin under Hermes](#the-plugin-under-hermes)).
 - **Runtime: Bun through getty-bun.** skilletor runs on the Bun version pinned in
   `package.json` (`gettyBun.bunVersion`, 1.4.5), started by the getty-bun starters in
-  `bootstrap/` from [agent-bun-runtime](https://github.com/Getty/agent-bun-runtime). Node.js,
-  the Perl port and the planned release binaries are gone. The starters are those of
-  agent-bun-runtime v0.2.0, with macOS targets and the `.cmd` file that starts Claude Code's
-  hooks on Windows too. Neither a Mac nor Claude Code on Windows has run skilletor on it yet,
-  and this runtime is not released ([Which engine runs](#which-engine-runs)).
+  `bootstrap/` from [agent-bun-runtime](https://github.com/Getty/agent-bun-runtime) v0.3.0.
+  Node.js, the Perl port and the planned release binaries are gone
+  ([Which engine runs](#which-engine-runs)).
+- **Run where.** On Linux skilletor has run under all three hosts: Claude Code installed
+  from the marketplace on a fresh Debian, Codex with its hooks trusted, and a real Hermes
+  Agent. On Windows x64 and macOS, Claude Code sessions with the plugin installed from the
+  marketplace ran on CI runners, hooks green; no user's desktop machine has run it there yet.
 - **Tested.** On every push, SimpiCI (`.cicd/`) runs in the `oven/bun` image of the pinned
   version: typecheck, the tests, a rebuild of `dist/skilletor.js` compared byte for byte with
   the committed one, and `check-starters`, which renders `getty-bun-install` afresh and
@@ -282,21 +284,27 @@ What is released, what is switched on, and what is tested where:
 ### Requirements
 
 - `git` and a POSIX `sh`. Bun is not a requirement: the starter installs the pinned version
-  per user under `~/.getty` (`$GETTY_HOME`) on the first start, downloading it with `curl` or
-  `wget`, and every later start runs it from there without the network.
-- Linux (glibc). Where `/bin/sh` is dash (Debian, Ubuntu), Claude Code's hooks also need
-  `bash`, `xargs` and `/proc`; without them each hook ends with one `getty-bun:` line and
-  exit 1.
-- macOS 13 or later, Intel and Apple silicon: the starter has the targets, the first install
-  needs `perl` (for its lock), `unzip`, `shasum` and `curl` or `wget`, and `git` comes with
-  the Xcode Command Line Tools. Not run by a user or under a host yet.
+  per user under `~/.getty` (`$GETTY_HOME`) on the first start, and every later start runs
+  it from there without the network.
+- Linux (glibc; x64, arm64). The first start downloads Bun with `curl` or `wget` and
+  unpacks it with the first of Info-ZIP `unzip`, `bsdtar` or `python3` it finds (a
+  `python3` that can import `zipfile`: Debian's `python3-minimal` alone does not count,
+  nor does BusyBox's `unzip`); it also needs `sha256sum`, `flock` and `mktemp`, which a
+  usual distribution has. A Debian or Ubuntu desktop has `python3`; on a minimal system
+  without any of the three, the first start ends with one `getty-bun:` line naming them,
+  before it downloads anything — install one (`sudo apt-get install unzip`) and start
+  again. Where `/bin/sh` is dash (Debian, Ubuntu), Claude Code's hooks also need `bash`, `xargs` and `/proc`;
+  without them each hook ends with one `getty-bun:` line and exit 1.
+- macOS 13 or later, Intel and Apple silicon: the first start uses `curl`, `perl` (for its
+  lock) and `shasum`, all part of macOS; `git` comes with the Xcode Command Line Tools.
+  Run on CI runners, not by a user yet.
 - Windows x64: Claude Code's hooks start through `bootstrap\getty-bun.cmd` (Git Bash, or
   PowerShell without it), the Codex hooks (`commandWindows`) and the Hermes adapter run
   `bootstrap\getty-bun.ps1` through `powershell.exe -ExecutionPolicy Bypass -File`. Claude
-  Code on Windows has not run them yet; a `skilletor` command for PowerShell or cmd is not
-  there yet. Sources
-  are checked out with the repository's line endings, whatever `core.autocrlf` says, so a
-  project synced on Windows and on Linux gets the same files and lock.
+  Code on Windows has run them on CI runners, not on a user's machine yet; a `skilletor`
+  command for PowerShell or cmd is not there yet. Sources are checked out with the
+  repository's line endings, whatever `core.autocrlf` says, so a project synced on Windows
+  and on Linux gets the same files and lock.
 
 ### Which engine runs
 
@@ -907,7 +915,7 @@ add it by hand (merge the keys into the existing file):
 ```json
 {
   "extraKnownMarketplaces": {
-    "getty": { "source": { "source": "github", "repo": "Getty/marketplace" } }
+    "getty": { "source": { "source": "git", "url": "https://github.com/Getty/marketplace.git" } }
   },
   "enabledPlugins": { "skilletor@getty": true }
 }
@@ -1338,10 +1346,13 @@ rendered. This is the same trust level as installing a plugin.
 
 ## Coming from manage-skills
 
-[manage-skills](https://github.com/Getty/manage-skills) hardlinks a single source-of-truth
-file into each project. skilletor installs **build artifacts** (rendered per instance) from remote sources and keeps them
-current automatically. Use skilletor when you want templated, auto-updating items from a
-shared remote; manage-skills remains for hardlinked local sharing.
+[manage-skills](https://github.com/Getty/manage-skills) hardlinked a single source-of-truth
+file into each project; it is no longer developed.
+skilletor installs **build artifacts** (rendered per instance) from remote sources and keeps
+them current automatically. To move over, add the repository your shared skills live in as
+a source (`skilletor add <spec>`), install the skills from it, and remove the hardlinked
+copies; a skilletor install never writes through an existing file it does not own (it
+reports a conflict).
 
 ## CLI reference
 

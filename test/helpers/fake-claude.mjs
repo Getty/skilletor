@@ -42,8 +42,8 @@ const cmd = args.join(" ");
 if (cmd === "plugin marketplace list --json") {
   const known = read(knownFile, {});
   console.log(JSON.stringify(Object.keys(known).map((name) => ({ name, ...known[name] }))));
-} else if (cmd === "plugin marketplace add Getty/marketplace") {
-  write(knownFile, { ...read(knownFile, {}), getty: { source: "github", repo: "Getty/marketplace" } });
+} else if (cmd === "plugin marketplace add https://github.com/Getty/marketplace.git") {
+  write(knownFile, { ...read(knownFile, {}), getty: { source: "git", url: "https://github.com/Getty/marketplace.git" } });
   console.log("Successfully added marketplace: getty");
 } else if (cmd === "plugin marketplace update getty") {
   console.log("Successfully updated marketplace: getty");

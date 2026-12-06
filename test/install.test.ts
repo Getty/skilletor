@@ -158,7 +158,7 @@ test("piped into sh, it adds the marketplace, installs the plugin and writes a s
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.deepEqual(calls(m), [
     "plugin marketplace list --json",
-    "plugin marketplace add Getty/marketplace",
+    "plugin marketplace add https://github.com/Getty/marketplace.git",
     "plugin list --json",
     "plugin install skilletor@getty --scope user",
   ]);

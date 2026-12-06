@@ -14,7 +14,7 @@ import { loadConfig } from "../src/config.ts";
 import { notDeclarable } from "../src/claudesettings.ts";
 import type { Harness } from "../src/targets.ts";
 
-const GETTY = { source: "github", repo: "Getty/marketplace" };
+const GETTY = { source: "git", url: "https://github.com/Getty/marketplace.git" };
 
 function env(harnesses: Harness[] = ["claude"]) {
   const tmp = makeTmpDir();

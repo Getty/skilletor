@@ -1,13 +1,33 @@
 Revision history for skilletor and Skilletor, its Perl distribution
 
 {{$NEXT}}
-  - Install: package.json lists no runtime dependency any more (nunjucks is a
-    devDependency; dist/ bundles it). Claude Code no longer reports "The
-    packages it lists were not installed, because it needs bun" on install.
+
+0.11.0    2026-12-06 06:58:16Z
+  - Install: from Getty's marketplace by its https address, which needs no
+    GitHub account or SSH key. Claude Code: `/plugin marketplace add
+    https://github.com/Getty/marketplace.git`, then `/plugin install
+    skilletor@getty`; Codex: `codex plugin marketplace add` with the same
+    address, then `codex plugin add skilletor@getty`. install.sh adds the
+    marketplace by that address too. The marketplace pins skilletor to its
+    release tag, so an install gets this release, not main.
+  - Runtime: agent-bun-runtime 0.3.0, its SDK and its getty-bun starters.
+    The first start unpacks Bun with Info-ZIP unzip, bsdtar or python3,
+    whichever it finds first; with none of them it stops with one
+    getty-bun: line naming them before it downloads anything (on a minimal
+    Debian or Ubuntu: sudo apt-get install unzip). The starters keep the
+    user's BUN_OPTIONS, NODE_PATH and the like for the programs the hooks
+    start. The hook lines are unchanged: Codex needs no new trust in /hooks.
+  - Install: Claude Code no longer reports "The packages it lists were not
+    installed, because it needs bun": package.json lists no runtime
+    dependency, dist/ bundles them.
   - add: --path <dir> (repeatable) limits a source to the skills beneath
     those directories, written as the entry's "path" (a string for one, a
     list for several). Not with a link into a directory, which names one
     already.
+  - Bundles: bundles/<name>.yaml is read by Bun's strict YAML reader:
+    duplicate keys, anchors, aliases, tags, several documents and `? key`
+    are refused, errors name line and column, and a bundle that is no
+    mapping is refused.
 
 1.0.0-rc.3     2026-12-05 17:47:01Z
   - Beta release candidate for the getty-next marketplace; 1.0.0 follows

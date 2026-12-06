@@ -1,6 +1,6 @@
 {
   "name": "skilletor",
-  "version": "1.0.0-rc.3",
+  "version": "0.11.0",
   "license": "Artistic-2.0",
   "private": true,
   "type": "module",
@@ -20,7 +20,7 @@
     "test": "bun test --preload ./test/setup.ts --parallel --timeout=60000 ./test/"
   },
   "devDependencies": {
-    "@getty/agent-bun-runtime": "0.3.0-rc.1",
+    "@getty/agent-bun-runtime": "0.3.0",
     "@types/node": "^26.6.2",
     "@types/nunjucks": "^3.2.6",
     "nunjucks": "^3.2.4",

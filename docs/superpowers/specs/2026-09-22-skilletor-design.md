@@ -14,8 +14,9 @@ skilletor is a Claude Code plugin plus a standalone CLI that installs and keeps
 - sources are added like plugin marketplaces (`skilletor add shared Getty`), and items
   are installed from them (`skilletor install perl-moo@shared`).
 
-skilletor lives in its own repo, is distributed via `Getty/marketplace`, and is the
-preferred successor to manage-skills (which stays around).
+skilletor lives in its own repo, is distributed via Getty's marketplace
+(`https://github.com/Getty/marketplace.git`), and is the successor to manage-skills (no
+longer developed).
 
 The name plays on Skeletor; "skills" is the hook, agents and rules are further item
 types under the same roof.
@@ -1417,17 +1418,18 @@ test/
 Boundaries: `sources/*` knows nothing about templating, `render` nothing about the
 target filesystem, `apply` nothing about sources. TypeScript; `dist/` bundles Nunjucks and
 the hook SDK `@getty/agent-bun-runtime` (k280), and needs no package at run time. The runtime is Bun, the version pinned in `package.json`
-(`gettyBun`, contract of agent-bun-runtime v0.2.0), installed per user by the getty-bun
+(`gettyBun`, `contractVersion` 1 of agent-bun-runtime, starters and SDK v0.3.0), installed per user by the getty-bun
 starter on first use; user requirements: `git` and a POSIX `sh` (Windows: PowerShell, or Git Bash for
 Claude Code's hooks). Node, the Perl port (CPAN `Skilletor`, retired at
 0.009000) and the release binaries are gone (hub task agent-developer k5). Its own repo
-`Getty/skilletor`, an entry in `Getty/marketplace`; develop locally with
+`Getty/skilletor`, an entry in the marketplace `getty`
+(`https://github.com/Getty/marketplace.git`); develop locally with
 `claude --plugin-dir .`.
 
 **From a plain shell** (`install.sh`, POSIX sh, k141, k281): outside a Claude Code session the
 plugin's `bin/` is not on `PATH`. It needs `sh`, `awk` and `git` – no Node, no Bun, no JSON
 tool (a POSIX awk reader parses Claude Code's JSON). With `claude` on `PATH`, the script adds
-`Getty/marketplace` when `claude plugin marketplace list --json` lacks `getty` (else
+`https://github.com/Getty/marketplace.git` when `claude plugin marketplace list --json` lacks `getty` (else
 `marketplace update getty`), installs `skilletor@getty` in user scope when `claude plugin list
 --json` has no user-scope entry (else `plugin update --scope user`), and writes
 `<bin dir>/skilletor` (default `~/.local/bin`): a script, not a link into the versioned
@@ -1461,9 +1463,9 @@ malformed input ignored). `bin/skilletor` is
 the CLI on POSIX and passes flags through. The Hermes adapter runs the starter (or
 `$SKILLETOR_BIN`, else `skilletor` on `PATH`) and once per session `ensure` in the background
 with a 600 s limit. Offline without an installed Bun the starter exits 1 with a `getty-bun:`
-line before skilletor runs; the hooks' exit-0 rule holds from skilletor on. The starters of
-agent-bun-runtime v0.2.0 carry the macOS targets; no Mac and no Claude Code on Windows has
-run them with skilletor yet.
+line before skilletor runs; the hooks' exit-0 rule holds from skilletor on. The starters
+carry the macOS targets; macOS and Claude Code on Windows have run them with skilletor on CI
+runners only, not on a user's machine yet.
 
 **Build and checks** (k279, k282): `bun build --target=bun` from the checkout root
 (`scripts/bundle.mjs`, no checkout path in the bundle); `check-dist` rebuilds with the pinned
@@ -1736,7 +1738,7 @@ once per target and names the targets in the scope header when they are not just
   subdirectory still finds `<repo>/.claude/skilletor.json`.
 - Plugin hooks run in Codex only after the user trusts them (`/hooks`). Codex cannot put a
   plugin's `bin/` on `PATH`; a separately installed CLI may still be there and is usable.
-  Otherwise use the plugin launcher by absolute path (currently Node-based).
+  Otherwise use the plugin launcher by absolute path (`bin/skilletor`, which runs the getty-bun starter).
 
 ### 14.6 Known warts (phase 1)
 

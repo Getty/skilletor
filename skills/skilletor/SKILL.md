@@ -14,7 +14,8 @@ description: "skilletor CLI — installs and updates skills, agents and rules fr
   trusted in `/hooks`, again after an update changes them; until then `sync` by hand.
 - **Runtime:** Bun, pinned in the plugin's getty-bun starters (`bootstrap/getty-bun.*`), installed
   under `~/.getty` on first use — no Node; a slow first hook after an install or update is
-  that download. Starters: Linux (glibc), macOS, Windows x64; no host has run them yet.
+  that download. Starters: Linux (glibc), macOS, Windows x64; run under real hosts on Linux,
+  on macOS and Windows on CI runners only.
   A `getty-bun: ` line (the starter's, exit 1), `agent-bun-runtime: HOOK_INPUT_INVALID` (the hook did
   not run), each platform's limits, the CLI on native Windows: [references/runtime.md](references/runtime.md).
 - **Hermes Agent:** `hermes skilletor <command>` runs the CLI the plugin uses; setup: [references/hermes.md](references/hermes.md).

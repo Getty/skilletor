@@ -20,7 +20,7 @@ test("package.json and the Codex manifest carry one version, the Claude manifest
   assert.equal(codex.version, pkg.version);
 });
 
-// rc.4: Claude Code (2.1.337) checks a plugin with package.json and bun.lock for packages to
+// Claude Code (2.1.337) checks a plugin with package.json and bun.lock for packages to
 // install when its package.json lists any under `dependencies`, `optionalDependencies`,
 // `peerDependencies` or `workspaces`; without bun on the machine it reported "The packages it
 // lists were not installed, because it needs bun". The bundle carries everything it runs, so

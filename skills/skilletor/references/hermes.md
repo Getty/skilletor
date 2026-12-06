@@ -43,8 +43,9 @@ non-zero exit all just skip the hook (its stderr is discarded), nothing in the s
    `~/.local/bin/skilletor` (`--bin-dir` changes it): with `claude` on `PATH` a script running
    the Claude Code plugin, without it (or `sh -s -- --no-plugin`) a link into a clone in
    `${XDG_DATA_HOME:-~/.local/share}/skilletor`. Its closing `skilletor --version` installs
-   the pinned Bun once — it needs `curl` or `wget`, `unzip`, `sha256sum` or `shasum`, `flock`
-   and `mktemp`; a `getty-bun: ` line there: runtime.md beside this file. Then set
+   the pinned Bun once — it needs `curl` or `wget`, one of Info-ZIP `unzip`, `bsdtar` or
+   `python3` (`sudo apt-get install unzip` where none is there), `sha256sum` or `shasum`,
+   `flock` and `mktemp`; a `getty-bun: ` line there: runtime.md beside this file. Then set
    `SKILLETOR_BIN=/home/<you>/.local/bin/skilletor` (absolute) in `<Hermes home>/.env`
    (default `~/.hermes/.env`), start Hermes anew (it reads `.env` at start), rerun step 1.
 3. `status` works but no `hermes` target: step 1 of Setup. `hermes skilletor sync` shows

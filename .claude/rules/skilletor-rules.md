@@ -30,7 +30,7 @@ plugin manifests, and the text of any skill, agent or rule file (this repo's `.c
 ## Release
 
 `bun run test`, `bun run build`, `bun run check-dist` are fine anytime. Any edit to
-`Getty/marketplace` is under the publish gate too, like `git tag`, a push and `gh release`.
+the marketplace repository (`https://github.com/Getty/marketplace.git`) is under the publish gate too, like `git tag`, a push and `gh release`.
 CI: SimpiCI runs `.cicd/` (suite and `check-starters`, image `oven/bun:<pin>`) on every push;
 `.github/` changes are pushed from the maintainer's side, never with the deploy key.
 

@@ -33,7 +33,8 @@ part.
 | Windows (x64) | Claude Code hooks (PowerShell or Git Bash as the hook shell); Codex hooks; Hermes hooks from a checkout; the CLI through `getty-bun.ps1` (below) | no `skilletor` command (`bin/skilletor`, `install.sh` are `sh`); Claude Code hooks there not yet verified under Claude Code itself |
 | Alpine (musl), Windows on ARM | — | everything: `getty-bun: unsupported target …` |
 
-No host has run these lines yet; report any `getty-bun: ` or `agent-bun-runtime: ` line verbatim.
+On Linux these lines ran under Claude Code, Codex and Hermes; on macOS and Windows on CI
+runners only. Report any `getty-bun: ` or `agent-bun-runtime: ` line verbatim.
 
 ## A line starting `getty-bun: `
 
@@ -76,9 +77,13 @@ no `getty-bun.ps1` beside the `.sh` or no PowerShell, or an unsupported target (
   usually right after a plugin install or update: wait and retry. Never delete the lock.
 - **`checksum mismatch`, `version mismatch`** — a proxy or mirror serves another file. Fix
   the source, never the pin.
-- **`<tool> not found on PATH`** — installing needs `curl` or `wget`, `unzip`, `sha256sum` or
-  `shasum`, `mktemp` and `flock` (macOS: `perl` in place of `flock`, so `perl`, `unzip`,
-  `shasum`, `mktemp`, `curl` or `wget`); running a ready slot needs none.
+- **`<tool> not found on PATH`** — installing needs `curl` or `wget`, `sha256sum` or
+  `shasum`, `mktemp` and `flock` (macOS: `perl` in place of `flock`); running a ready slot
+  needs none.
+- **`no Info-ZIP unzip, bsdtar or python3 found on PATH (BusyBox unzip is not used); one is
+  needed to install Bun into …`** — nothing was downloaded. Install one of them
+  (`sudo apt-get install unzip` on Debian and Ubuntu), then `ensure`. BusyBox's `unzip` and
+  a `python3` that cannot import `zipfile` (Debian's `python3-minimal`) do not count.
 - **Windows, PowerShell refuses the script** — the hook line already passes
   `-ExecutionPolicy Bypass`; a policy set by Group Policy overrides it, and AppLocker, WDAC
   or antivirus can block it too. Report the error text; change no policy or security

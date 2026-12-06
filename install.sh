@@ -7,21 +7,21 @@
 #   sh install.sh [--bin-dir DIR] [--no-plugin]     # from a clone
 #
 # With Claude Code (`claude` on PATH) it installs the plugin skilletor@getty in user scope
-# (adding the Getty/marketplace marketplace first) and writes a small `skilletor` script into
-# the bin dir that runs whichever version of that install is current, so it survives plugin
-# updates. Without Claude Code, or with --no-plugin, it clones the repository (or uses the
-# clone it is run from) and links the clone's bin/skilletor into the bin dir. Running it again
-# updates: the plugin, or the clone. It never uses sudo and touches nothing outside the bin dir,
-# the clone and what `claude plugin` itself writes – but the `skilletor --version` it ends with
-# runs the getty-bun starter (bootstrap/getty-bun.sh), which installs the pinned Bun under
-# ${GETTY_HOME:-~/.getty} on its first run. It needs neither Node.js nor Bun nor a JSON tool:
-# sh, awk and git (k281).
+# (adding the marketplace https://github.com/Getty/marketplace.git first) and writes a small
+# `skilletor` script into the bin dir that runs whichever version of that install is current,
+# so it survives plugin updates. Without Claude Code, or with --no-plugin, it clones the
+# repository (or uses the clone it is run from) and links the clone's bin/skilletor into the
+# bin dir. Running it again updates: the plugin, or the clone. It never uses sudo and touches
+# nothing outside the bin dir, the clone and what `claude plugin` itself writes – but the
+# `skilletor --version` it ends with runs the getty-bun starter (bootstrap/getty-bun.sh),
+# which installs the pinned Bun under ${GETTY_HOME:-~/.getty} on its first run. It needs
+# neither Node.js nor Bun nor a JSON tool: sh, awk and git (k281).
 #
 # Everything runs from main() on the last line, so a download cut short runs nothing.
 set -u
 
 MARKETPLACE=getty
-MARKETPLACE_SOURCE=Getty/marketplace
+MARKETPLACE_SOURCE=https://github.com/Getty/marketplace.git
 PLUGIN=skilletor@getty
 DEFAULT_REPO=https://github.com/Getty/skilletor.git
 SHIM_MARK='# skilletor-install-shim'
@@ -43,8 +43,9 @@ Sets skilletor up from a plain shell and puts a `skilletor` command into DIR.
                   env: SKILLETOR_NO_PLUGIN=1
   -h, --help      print this and exit
 
-With `claude` on PATH: adds the Getty/marketplace marketplace, installs (or updates) the
-plugin skilletor@getty in user scope, and writes a command that runs that install.
+With `claude` on PATH: adds the marketplace getty
+(https://github.com/Getty/marketplace.git), installs (or updates) the plugin
+skilletor@getty in user scope, and writes a command that runs that install.
 Without it (or with --no-plugin): clones the repository into
 ${XDG_DATA_HOME:-~/.local/share}/skilletor (SKILLETOR_REPO names another one) or uses the
 clone this script is run from, and links its bin/skilletor. The first run of the command

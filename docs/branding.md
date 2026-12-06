@@ -37,7 +37,8 @@ node.
 1. Banner + tagline + one sentence: *Remote skills, agents and rules for Claude Code –
    declared once, synced on every session, templated per project.*
 2. **30-second start** – three lines:
-   `/plugin marketplace add Getty/marketplace` · `/plugin install skilletor@getty` ·
+   `/plugin marketplace add https://github.com/Getty/marketplace.git` ·
+   `/plugin install skilletor@getty` ·
    `skilletor add shared Getty && skilletor install perl-moo@shared`
 3. **How it works** – mini diagram source → render → `.claude/` + hook timeline
    (SessionStart, throttled in-session check).
@@ -51,4 +52,4 @@ node.
    synced.
 10. **Coming from manage-skills** – differences (artifacts instead of hardlinks),
     migration.
-11. CLI reference · requirements (node ≥ 18, git) · license.
+11. CLI reference · requirements (git and sh; Bun installs itself) · license.
