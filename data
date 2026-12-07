@@ -1,0 +1,28 @@
+---
+claimed_at: 2026-12-07T04:41:43Z
+claimed_by: skilletor-worker
+class: standard
+completed: 2026-12-07T04:41:34Z
+created: 2026-12-07T04:01:46Z
+id: 299
+priority: medium
+started: 2026-12-07T04:01:54Z
+status: done
+tags:
+- docs
+- readme
+title: 'README: first screen for a tester, bulk into docs/'
+updated: 2026-12-07T04:41:43Z
+---
+
+Hub brief agent-developer docs/briefs/2026-12-07-readme-ergonomie.md: README.md (1453 lines) gets a first screen (what it is, install with the tested https lines, first run, a short "More" list); reference, internals, harness details, status and requirements move into docs/*.md, linked. Facts and install/update lines verbatim; English. Test pins follow the text (test/hermes-real.test.ts pins the Hermes install line). Agent/skill/rule text that points at README sections (CLI reference, Bun version) follows. Local commit only; no push, no tag.
+
+Started: reading README.md (1453 lines) and planning the split into docs/.
+
+README split done (1453 -> ~189 lines); docs/install, usage, configuration, codex, hermes, how-it-works, security, reference, development created; Hermes install-line pin moved to docs/hermes.md. Link check 0 broken. Running the full suite now.
+
+2026-12-07 04:24 Done, commit-ready, not committed. README.md 1453 -> 189 lines (Install, First run, Everyday use, Update, Uninstall, Troubleshooting, More, License). Text moved verbatim into new docs/install.md, usage.md, configuration.md, codex.md, hermes.md, how-it-works.md, security.md, reference.md, development.md; docs/release.md now names docs/reference.md as the CLI reference. Pin: the Hermes install line (shorthand) now lives in docs/hermes.md; test/hermes-real.test.ts reads that file (comment updated). Install lines in README verbatim; heading 'From the command line' kept so the install.sh and hermes/after-install.md links still resolve. Bun pin 1.4.5 now in docs/install.md (Status). Verified on Bun 1.4.5: typecheck ok; bun run test 1462 pass / 20 skip / 0 fail; build + check-dist ok; link check 79 relative links in 11 files, 0 broken. Follow-ups for the skill-author lane: .claude/agents/skilletor-release-manager.md (description + step 4), skilletor-worker.md (~34), skilletor-skill-author.md (~32), .claude/skills/skilletor-core/SKILL.md (~177), .claude/rules/skilletor-rules.md (~50, Bun version location). Also: hermes/skilletor/__init__.py docstring cites README 'Hermes Agent' (now docs/hermes.md); skills/getty-bun-install/SKILL.md:73 cites README 'Shipping a rendered skill in your plugin' (now docs/usage.md) - rendered from agent-bun-runtime, a ticket there.
+
+2026-12-07 04:36 Follow-up (coordinator): hermes/skilletor/__init__.py docstring now cites docs/hermes.md instead of README "Hermes Agent" (comment only). No test pins or hashes that file. bun run test: 1462 pass / 20 skip / 0 fail; check-dist ok. A first full run had one timeout in hermes-real 'a real turn: hermes chat -q' (60 s, high load); that file alone then had 11 pass / 1 skip / 0 fail, and a second full run was green.
+
+Committed as c08edaf
