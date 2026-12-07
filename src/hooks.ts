@@ -129,6 +129,7 @@ export function projectRootOf(cwd: string): string {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       timeout: 2_000,
+      windowsHide: true,
       env: gitEnv(),
     }).trim();
     // resolve: git writes C:/x on Windows, where every other path here reads C:\x; the

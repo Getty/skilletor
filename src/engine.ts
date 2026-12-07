@@ -400,6 +400,7 @@ function gitRemote(dir: string): string {
     return execFileSync("git", ["-C", dir, "remote", "get-url", "origin"], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
       env: gitEnv(),
     }).trim();
   } catch {

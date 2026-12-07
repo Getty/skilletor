@@ -190,7 +190,7 @@ export function gitTracked(dir: string, paths: string[]): string[] {
     try {
       const listed = execFileSync(
         "git", ["-C", dir, "--literal-pathspecs", "ls-files", "-z", "--", ...paths.slice(i, i + LS_FILES_BATCH)],
-        { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5_000, env: gitEnv() },
+        { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5_000, windowsHide: true, env: gitEnv() },
       );
       out.push(...listed.split("\0").filter(Boolean));
     } catch {
@@ -207,6 +207,7 @@ export function isGitWorkTree(dir: string): boolean {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       timeout: 5_000,
+      windowsHide: true,
       env: gitEnv(),
     }).trim() === "true";
   } catch {

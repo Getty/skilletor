@@ -80,6 +80,7 @@ export class GitSource implements Source {
           // Never one an exported GIT_DIR or GIT_WORK_TREE names (k91).
           env: gitEnv({ ...(cwd ? { GIT_CEILING_DIRECTORIES: resolvePath(cwd, "..") } : {}), ...env }),
           maxBuffer: 32 * 1024 * 1024,
+          windowsHide: true,
         },
         (err, stdout, stderr) => {
           // Trimmed: git's stderr, and Node's "Command failed: …" when git wrote none, end in a

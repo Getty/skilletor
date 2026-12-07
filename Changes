@@ -1,6 +1,12 @@
 Revision history for skilletor and Skilletor, its Perl distribution
 
 {{$NEXT}}
+  - Fix: on Windows every git call of sync, hooks and the source probe
+    opens a console window of its own when the process has none (the
+    detached background sync, hook runs): visible popups on every prompt.
+    The six git calls (engine, gitignore x2, hooks, probe, sources/git)
+    now pass windowsHide, as the background spawn already did (k133, k20
+    at windows-developer).
   - Docs: README.md is a short start page (install, first run, update,
     uninstall, troubleshooting); the reference, configuration, Codex,
     Hermes, how-it-works, security and development text moves unchanged

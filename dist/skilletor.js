@@ -8391,7 +8391,7 @@ function gitTracked(dir, paths) {
   const out = [];
   for (let i = 0;i < paths.length; i += LS_FILES_BATCH) {
     try {
-      const listed = execFileSync("git", ["-C", dir, "--literal-pathspecs", "ls-files", "-z", "--", ...paths.slice(i, i + LS_FILES_BATCH)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, env: gitEnv() });
+      const listed = execFileSync("git", ["-C", dir, "--literal-pathspecs", "ls-files", "-z", "--", ...paths.slice(i, i + LS_FILES_BATCH)], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000, windowsHide: true, env: gitEnv() });
       out.push(...listed.split("\x00").filter(Boolean));
     } catch {
       return [];
@@ -8405,6 +8405,7 @@ function isGitWorkTree(dir) {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       timeout: 5000,
+      windowsHide: true,
       env: gitEnv()
     }).trim() === "true";
   } catch {
@@ -9681,7 +9682,8 @@ class GitSource {
         cwd: cwd || undefined,
         timeout: timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_TIMEOUT_MS,
         env: gitEnv({ ...cwd ? { GIT_CEILING_DIRECTORIES: resolvePath2(cwd, "..") } : {}, ...env }),
-        maxBuffer: 32 * 1024 * 1024
+        maxBuffer: 32 * 1024 * 1024,
+        windowsHide: true
       }, (err, stdout, stderr) => {
         if (err)
           reject(new Error(`git ${args.join(" ")}: ${stderr.toString().trim() || err.message.trim()}`));
@@ -12071,6 +12073,7 @@ function gitRemote(dir) {
     return execFileSync2("git", ["-C", dir, "remote", "get-url", "origin"], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
       env: gitEnv()
     }).trim();
   } catch {
@@ -13281,6 +13284,7 @@ function makeProbe(timeoutMs = 5000) {
       execFileSync3("git", ["ls-remote", "--", baseUrl], {
         stdio: "ignore",
         timeout: timeoutMs,
+        windowsHide: true,
         env: gitEnv()
       });
       return { git: true };
@@ -13933,6 +13937,7 @@ function projectRootOf(cwd) {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       timeout: 2000,
+      windowsHide: true,
       env: gitEnv()
     }).trim();
     return top ? resolvePath7(top) : cwd;

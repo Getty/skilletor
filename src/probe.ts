@@ -13,6 +13,7 @@ export function makeProbe(timeoutMs = 5_000): AsyncProbe {
       execFileSync("git", ["ls-remote", "--", baseUrl], { // `--`: never an option (k85)
         stdio: "ignore",
         timeout: timeoutMs,
+        windowsHide: true,
         env: gitEnv(), // never steered by an exported GIT_DIR's config (k91)
       });
       return { git: true };
