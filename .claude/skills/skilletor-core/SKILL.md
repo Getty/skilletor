@@ -174,7 +174,7 @@ bun run build && bun run check-dist   # dist/skilletor.js is committed; check-di
 `package.json`, `.codex-plugin/plugin.json` and `hermes/skilletor/plugin.yaml` carry the
 same version (tests enforce it); `package.json` `gettyBun.bunVersion` equals
 `.claude/skilletor.json` `vars.bun_version` and the starters' pin; `.claude-plugin/plugin.json` carries none, Claude Code
-takes the plugin version from the commit; a tag `vX.Y.Z` matches the three; `README.md` and `skills/skilletor/SKILL.md` restate the
+takes the plugin version from the commit; a tag `vX.Y.Z` matches the three; `docs/reference.md` and `skills/skilletor/SKILL.md` restate the
 CLI reference and must match `src/cli.ts` usage text. Steps and the marketplace
 entry: `docs/release.md`. Tagging, pushing and marketplace edits are the
 maintainer's, on explicit go-ahead only.

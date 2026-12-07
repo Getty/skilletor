@@ -1,0 +1,44 @@
+# CLI reference
+
+```
+skilletor add [name] <spec> [--project]   # add a source (resolves shorthand, trusts it), then sync
+skilletor add [name] <spec> --path <dir> [--path <dir>]...   # offer only the skills beneath those directories
+skilletor source list [--json] | source remove <name> [--project] [--force]   # --force: even with installed items
+skilletor available [source] [--json]     # catalog of trusted sources
+skilletor install <item>... [--project]   # name@source (type:name@source if ambiguous), then sync
+skilletor install 'rule:*@shared' [--project]   # wildcard: every rule of the source (type prefix required)
+skilletor install 'skill:perl-*@shared'   # name pattern: every skill whose name matches
+skilletor install bundle:perl@shared      # a bundle; offers to add sources it needs (terminal only)
+skilletor uninstall <item>... [--project] # [type:]name@source (no type: every list); wildcards, bundle: as written
+skilletor sync | check | status           # --scope user|project|all, --json, --project-dir <dir>
+skilletor sync --force                    # overwrite and adopt unmanaged files reported as conflicts
+skilletor trust <source>
+```
+
+`check` writes nothing and exits non-zero when a sync is due: a source moved since the last
+sync read it (or now points at another URL or ref), or what is installed no longer matches
+the config (an item added or removed, a pin changed, a target switched, the last sync
+stopped midway), or the vars changed since the last sync rendered with them (in a project
+also its git remote; the first check after upgrading counts once). What the last sync could
+not install although its source was there (an item the source lacks, a conflict) does not
+count again until a sync runs anyway – also when nothing of that source got installed.
+`--project-dir` goes with every command; any other option a command does not list is an
+error (exit 2, nothing runs). A config error (no harness detected, say) stops `sync` with
+exit 2, nothing changed; `add`, `install`, `uninstall` and `source remove` exit 2 too when
+the sync they run after their edit hits one — the edit itself is saved and stays, and the
+message names the config file. `source remove` of a name the target config (user, or project
+with `--project`) does not declare exits 1 and changes nothing, `--force` or not; the error
+names where else it is declared (the other config, `skilletor.local.json`), if anywhere. It
+removes a source whose entry config load refuses (an `http://` url, a hand-written
+`"ref": ""`) when that entry is all the config load refuses; any other config error stops
+it (exit 1, nothing changed). Nor does it remove the entry giving a source its only `git`,
+`url` or `local` while another config file keeps an entry for that source without one (exit
+1, nothing changed, `--force` or not): the error names those files and how to remove them.
+`-h`/`--help` anywhere prints the usage and runs nothing (`sync --help` does not sync);
+`-v`/`--version` only as the first argument.
+
+Every command that fetches sources — `sync`, `available`, `install`, and the sync that
+`add`, `uninstall` and `source remove` run — shares one lock with the hooks, so two runs
+never write the source cache or your items at once. While another skilletor run holds it
+(a session's sync, say), a command waits up to 5 s, then stops with `timed out acquiring
+sync lock at <dir>`; run it again.

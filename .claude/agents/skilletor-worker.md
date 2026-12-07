@@ -31,7 +31,7 @@ Repo truths that live in no skill:
 - `bootstrap/` and `skills/getty-bun-install/` are rendered from agent-bun-runtime: change
   them only by re-render and copy (`skilletor-rules.md` Hazards); a starter bug goes to the
   main agent as a note on your card.
-- `README.md`, `skills/skilletor/SKILL.md` and the usage text in `src/cli.ts`
+- `docs/reference.md`, `skills/skilletor/SKILL.md` and the usage text in `src/cli.ts`
   describe the same CLI; report any parity update needed after a CLI change to the
   main agent, which routes bundled skill text to `skilletor-skill-author`; do not
   edit skill text.

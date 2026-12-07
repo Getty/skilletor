@@ -47,7 +47,7 @@ CI: SimpiCI runs `.cicd/` (suite and `check-starters`, image `oven/bun:<pin>`) o
   `skills/getty-bun-install/bootstrap/*` to `bootstrap/`, then `bun run check-starters` must pass. It writes the project's `.claude/`: run it in a fresh
   clone or let SimpiCI run it, never in a working checkout.
 - **A Bun bump is one commit:** `.claude/skilletor.json` `vars.bun_version`, `package.json`
-  `gettyBun.bunVersion`, the version in `README.md`, renamed `.cicd/` job files (the image tag is
+  `gettyBun.bunVersion`, the version in `docs/install.md` (Status), renamed `.cicd/` job files (the image tag is
   in the name), re-render, copy (`getty-bun.sh`, `.ps1`, `.cmd`), rebuilt `dist/`. A Bun missing from the version table of the
   pinned agent-bun-runtime release also moves that source's `ref` in `.claude/skilletor.json` —
   else the render fails with `vars_bun_version_is_missing_or_not_in_the_getty_bun_install_version_table`.

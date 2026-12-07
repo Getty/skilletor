@@ -29,7 +29,7 @@ and the tag is `vX.Y.Z`.
    (network; Hermes downloads its plugin runtime, about 100 s).
 3. **Audit** — run the `skilletor-release-manager` agent: versions, `dist/`, the Bun pin
    (`gettyBun.bunVersion` = `vars.bun_version` in `.claude/skilletor.json`, starters equal to
-   the render), CLI reference in README and the bundled skill, marketplace entries, release
+   the render), CLI reference in `docs/reference.md` and the bundled skill, marketplace entries, release
    notes.
 4. **Merge, tag, release** (Getty) — merge to `main`, tag, push `main` and the tag, create the
    GitHub release with that version's `Changes` entries as its notes.

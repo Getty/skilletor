@@ -1,4 +1,4 @@
-"""skilletor for Hermes Agent: a thin adapter (spec §16.4, README "Hermes Agent").
+"""skilletor for Hermes Agent: a thin adapter (spec §16.4, docs/hermes.md).
 
 Nothing is decided here. The skilletor CLI checks, syncs and reports; this
 module runs the two hook commands the Claude Code and Codex hook files run and

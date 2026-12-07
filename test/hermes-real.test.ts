@@ -399,7 +399,7 @@ test("hermes plugins doctor --ci passes without a finding", { skip }, () => {
   assert.deepEqual(readdirSync(join(m.dir, "tmp")).filter((n) => n.startsWith("hermes-plugin-doctor-")), []);
 });
 
-/** What a user types to install the plugin (README "The plugin under Hermes"). */
+/** What a user types to install the plugin (docs/hermes.md, "The plugin under Hermes"). */
 const INSTALL = "hermes plugins install Getty/skilletor/hermes/skilletor --enable";
 
 test("`hermes plugins install` takes this repository's plugin directory as it is", { skip }, () => {
@@ -420,7 +420,7 @@ out["scan"] = [scan.verdict, [f"{f.severity} {f.file}: {f.description}" for f in
   // Hermes' install-time scan passes it: no --force, no "Install anyway?" (a bundled
   // dist/skilletor.js would not pass, see spec §16.4).
   assert.deepEqual(out.scan, ["safe", []]);
-  assert.ok(readFileSync(join(root, "README.md"), "utf8").includes(INSTALL), "README names the install command");
+  assert.ok(readFileSync(join(root, "docs", "hermes.md"), "utf8").includes(INSTALL), "docs/hermes.md names the install command");
 });
 
 // Installing prepares Hermes' isolated plugin runtime in the throwaway home – a Python and uv

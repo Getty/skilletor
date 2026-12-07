@@ -34,23 +34,20 @@ node.
 
 ## README outline
 
-1. Banner + tagline + one sentence: *Remote skills, agents and rules for Claude Code –
-   declared once, synced on every session, templated per project.*
-2. **30-second start** – three lines:
-   `/plugin marketplace add https://github.com/Getty/marketplace.git` ·
-   `/plugin install skilletor@getty` ·
-   `skilletor add shared Getty && skilletor install perl-moo@shared`
-3. **How it works** – mini diagram source → render → `.claude/` + hook timeline
-   (SessionStart, throttled in-session check).
-4. **Sources** – shorthand table (`Getty`, `owner/repo`, `hf.co/user`, `host.tld/`,
-   tarball, local path) and the source layout.
-5. **Declaring what you want** – `skilletor.json` for user and project, scopes.
-6. **Templates** – `.njk` opt-in, context variables, example with `{% if vars.kubernetes %}`.
-7. **Authoring mode** – sources are git addresses; a local checkout overrides one
-   temporarily, in a project's `skilletor.local.json`, to test before the push.
-8. **Git & your own skills** – gitignore block, coexistence, `"gitignore": false`.
-9. **Security & trust** – trust = code execution, `skilletor trust`, what is never
-   synced.
-10. **Coming from manage-skills** – differences (artifacts instead of hardlinks),
-    migration.
-11. CLI reference · requirements (git and sh; Bun installs itself) · license.
+The README is a start page for someone who wants to use skilletor: what it is, how to
+install it, what to type first, all on about the first screen. Everything deeper lives in
+`docs/` and is linked from it.
+
+1. Banner + tagline + a short paragraph: what it does, for whom, which harnesses.
+2. **Install** – Claude Code, Codex, Hermes Agent, the command line: the tested lines
+   (https addresses), one paragraph each.
+3. **First run** – `skilletor add Getty` and `skilletor install getty-perl-moo@getty`, with
+   their output.
+4. **Everyday use**, **Update**, **Uninstall**, **Troubleshooting** – short, each linking
+   to where it is explained.
+5. **More** – the links into `docs/` · license.
+
+`docs/`: `install.md` (install.sh, Windows, status, requirements), `usage.md`,
+`configuration.md` (sources, `skilletor.json`, templates), `codex.md`, `hermes.md`,
+`how-it-works.md`, `security.md`, `reference.md` (CLI reference), `development.md`,
+`release.md`.

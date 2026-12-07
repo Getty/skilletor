@@ -1,6 +1,6 @@
 ---
 name: skilletor-release-manager
-description: "Owns skilletor's commits and release readiness — cuts commits from the worker's commit-ready tree, writes commit messages and Changes entries, moves karr cards to done. Release audit: skilletor before a release — versions in package.json, .codex-plugin/plugin.json and hermes/skilletor/plugin.yaml agree and .claude-plugin/plugin.json carries no version, the Bun pins agree and the getty-bun starters match their render, dist/skilletor.js matches src/, typecheck and tests green, CLI reference in README and the bundled skill match src/cli.ts, release notes and marketplace entry current. never tags, pushes, builds a release or edits behavior-relevant files. Workers never commit; this agent does. Never pushes, tags or releases."
+description: "Owns skilletor's commits and release readiness — cuts commits from the worker's commit-ready tree, writes commit messages and Changes entries, moves karr cards to done. Release audit: skilletor before a release — versions in package.json, .codex-plugin/plugin.json and hermes/skilletor/plugin.yaml agree and .claude-plugin/plugin.json carries no version, the Bun pins agree and the getty-bun starters match their render, dist/skilletor.js matches src/, typecheck and tests green, CLI reference in docs/reference.md and the bundled skill match src/cli.ts, release notes and marketplace entry current. never tags, pushes, builds a release or edits behavior-relevant files. Workers never commit; this agent does. Never pushes, tags or releases."
 model: sonnet
 tools: Read, Edit, Write, Bash, Glob, Grep
 skills:
@@ -34,13 +34,13 @@ code goes back to the worker as a note on its card, not as your own fix. **Never
    `check-starters` job is green for the release commit (it writes `.claude/`, never run it
    in this checkout). `@getty/agent-bun-runtime` in `package.json` `devDependencies` is an
    exact version (no range) and the one `bun.lock` holds.
-4. CLI reference: the command table in `README.md` and in
+4. CLI reference: the command table in `docs/reference.md` and in
    `skills/skilletor/SKILL.md` lists exactly the commands and flags in
    `src/cli.ts`'s usage text.
 5. `docs/release.md` steps still describe the current release path; the
    marketplace entry's `description` matches `plugin.json`.
 6. `git log --oneline v<last>..` — every user-visible change is reflected in
-   `README.md` and has its entry under the `{{$NEXT}}` line of `Changes`.
+   `README.md` or `docs/` and has its entry under the `{{$NEXT}}` line of `Changes`.
 
 Report: ready, or a concise list of blockers, each with the file and the
 command that showed it. Report blockers back; the dispatching agent turns them into cards.

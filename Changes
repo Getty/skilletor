@@ -1,6 +1,10 @@
 Revision history for skilletor and Skilletor, its Perl distribution
 
 {{$NEXT}}
+  - Docs: README.md is a short start page (install, first run, update,
+    uninstall, troubleshooting); the reference, configuration, Codex,
+    Hermes, how-it-works, security and development text moves unchanged
+    into docs/*.md.
   - Docs: the skilletor skill and the README tell to keep sources as git
     URLs, never a local directory (a local source installs the uncommitted
     work tree on the next sync), and to test an unpushed change through a

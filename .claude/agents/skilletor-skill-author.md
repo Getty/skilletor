@@ -29,7 +29,7 @@ Repo truths that live in no skill:
   variable being an error: every `vars.*` a template reads has a default in
   the source's `skilletor.json` or is documented as required.
 - The bundled `skills/skilletor/SKILL.md` ships in the plugin; a change there
-  is user-facing and must match `README.md` and the CLI usage text.
+  is user-facing and must match `docs/reference.md` and the CLI usage text.
 - The shared skills in `.claude/skills/` (all but `skilletor-core` and
   `skill-assessment`) are copies skilletor installs from
   `.claude/skilletor.json`: untracked, and the next sync reverts an edit.
