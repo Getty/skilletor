@@ -9,9 +9,9 @@ synced on every session, templated per project.
 
 You name the skills, agents and rules your coding agent works with once, in a small
 `skilletor.json`, for yourself or for one project. skilletor installs them from wherever they
-live — a git repository, an HTTPS tarball, a local directory — puts them where Claude Code,
-Codex and Hermes Agent read them, and at every session start brings them up to date. Want
-shared skills? This is most likely the tool. It comes as a plugin for Claude Code and for
+live — a git repository, an HTTPS tarball, a local directory — puts them where each harness
+reads them, and at every session start brings them up to date. It is for anyone who shares
+skills across machines, projects or a team. It comes as a plugin for Claude Code and for
 Codex, from Getty's marketplace, as a plugin for Hermes Agent, and as a `skilletor` command
 for your shell.
 
