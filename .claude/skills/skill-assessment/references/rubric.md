@@ -73,7 +73,7 @@ Procedure and prompt shapes: `SKILL.md` → "Measuring strength".
 | E1 | Description written for the dispatcher | Says what the agent owns, what it never does, trigger keywords | rewrite |
 | E2 | `skills:` all resolve | Static check; Claude Code skips an unknown name without a word | fix names / add skill |
 | E3 | Lists skills in the top-level `skills:` | Static check — a list nested under another key is not read | move the list |
-| E4 | Tools match the role | Audit/report roles have no `Edit`/`Write`; workers do | fix `allowed-tools` |
+| E4 | Tools match the role | Audit/report roles have no `Edit`/`Write`; workers do | fix `tools:` — an agent ignores `allowed-tools` and keeps every tool |
 | E5 | Body restates no skill content | Diff body against preloaded skills; overlap → fail | delete from body |
 | E6 | Body holds only repo truth | ADR pointers, exact commands and traps, invariants that live nowhere else | move the rest to a skill |
 | E7 | Skills list is lean | Every listed skill is needed for the lane; a worker preloaded with nine skills burns context before its first thought | trim |
