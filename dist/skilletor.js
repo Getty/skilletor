@@ -11832,7 +11832,7 @@ function withoutRepeats(r) {
     })
   };
 }
-function reportHook(report) {
+function reportHook(report, where) {
   if (report.error)
     return { systemMessage: displaySafe(`skilletor: ${report.error}`) };
   const r = hasChanges(report) ? report : withoutRepeats(report);
@@ -11846,16 +11846,19 @@ function reportHook(report) {
   }
   const removed = r.scopes.reduce((n, s) => n + s.removed.length, 0);
   const gitignores = r.scopes.flatMap((s) => [...s.gitignoreUpdated ?? [], ...s.settingsUpdated ? [s.settingsUpdated.path] : []]);
-  const parts = [];
+  const at = where ? ` in ${where}` : "";
+  const counts = [];
   if (changed.length)
-    parts.push(`${changed.length} item(s) updated`);
+    counts.push(`${changed.length} item(s) updated`);
   if (removed)
-    parts.push(`${removed} removed`);
+    counts.push(`${removed} removed`);
   if (warnings)
-    parts.push(`${warnings} warning(s)`);
-  if (gitignores.length)
-    parts.push(`${gitignores.join(", ")} updated \u2014 commit ${gitignores.length > 1 ? "them" : "it"}`);
-  const systemMessage = displaySafe(`skilletor: ${parts.join(", ") || "changes applied"}`);
+    counts.push(`${warnings} warning(s)`);
+  const parts = counts.length ? [`${counts.join(", ")}${at}`] : [];
+  if (gitignores.length) {
+    parts.push(`${gitignores.join(", ")} updated${counts.length ? "" : at} \u2014 commit ${gitignores.length > 1 ? "them" : "it"}`);
+  }
+  const systemMessage = displaySafe(`skilletor: ${parts.join(", ") || `changes applied${at}`}`);
   const ctx = [];
   if (changed.length) {
     ctx.push("skilletor synced items:");
@@ -13922,8 +13925,8 @@ function projectKeyOf(ctx, input) {
 function warn(message) {
   return { systemMessage: displaySafe(`skilletor: ${message}`) };
 }
-function toOutput(report, eventName) {
-  const h = reportHook(report);
+function toOutput(report, eventName, where) {
+  const h = reportHook(report, where);
   if (!h.systemMessage && !h.additionalContext)
     return {};
   return {
@@ -14104,7 +14107,7 @@ function cannotSync(dir, message) {
   return warn(`cannot sync ${dir}: ${message} \u2014 run there: skilletor sync`);
 }
 function movedOutput(report, dir, eventName) {
-  const out = toOutput(report, eventName);
+  const out = toOutput(report, eventName, dir);
   if (!out.systemMessage)
     return out;
   const fixes = [
@@ -14112,7 +14115,7 @@ function movedOutput(report, dir, eventName) {
     ...report.scopes.some((s) => s.warnings.length > 0 || s.conflicts.length > 0) ? ["skilletor sync"] : []
   ];
   const result = {
-    systemMessage: displaySafe(`${out.systemMessage} in ${dir}${fixes.length ? ` \u2014 run there: ${fixes.join("; ")}` : ""}`)
+    systemMessage: displaySafe(`${out.systemMessage}${fixes.length ? ` \u2014 run there: ${fixes.join("; ")}` : ""}`)
   };
   const context = out.hookSpecificOutput?.additionalContext;
   if (context)

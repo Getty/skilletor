@@ -233,8 +233,9 @@ function withoutRepeats(r: SyncReport): SyncReport {
 }
 
 /** Hook output: a one-line systemMessage and a terse additionalContext, each line display-safe.
- *  A config error touched nothing, so it is the whole output – one line, as SessionStart gives. */
-export function reportHook(report: SyncReport): { systemMessage?: string; additionalContext?: string } {
+ *  A config error touched nothing, so it is the whole output – one line, as SessionStart gives.
+ *  `where` (a move's checkout) follows the counts, before the commit hint (spec §8). */
+export function reportHook(report: SyncReport, where?: string): { systemMessage?: string; additionalContext?: string } {
   if (report.error) return { systemMessage: displaySafe(`skilletor: ${report.error}`) };
   const r = hasChanges(report) ? report : withoutRepeats(report);
   if (!hasNotable(r)) return {};
@@ -247,12 +248,16 @@ export function reportHook(report: SyncReport): { systemMessage?: string; additi
   const removed = r.scopes.reduce((n, s) => n + s.removed.length, 0);
   const gitignores = r.scopes.flatMap((s) => [...s.gitignoreUpdated ?? [], ...(s.settingsUpdated ? [s.settingsUpdated.path] : [])]);
 
-  const parts: string[] = [];
-  if (changed.length) parts.push(`${changed.length} item(s) updated`);
-  if (removed) parts.push(`${removed} removed`);
-  if (warnings) parts.push(`${warnings} warning(s)`);
-  if (gitignores.length) parts.push(`${gitignores.join(", ")} updated — commit ${gitignores.length > 1 ? "them" : "it"}`);
-  const systemMessage = displaySafe(`skilletor: ${parts.join(", ") || "changes applied"}`);
+  const at = where ? ` in ${where}` : "";
+  const counts: string[] = [];
+  if (changed.length) counts.push(`${changed.length} item(s) updated`);
+  if (removed) counts.push(`${removed} removed`);
+  if (warnings) counts.push(`${warnings} warning(s)`);
+  const parts = counts.length ? [`${counts.join(", ")}${at}`] : [];
+  if (gitignores.length) {
+    parts.push(`${gitignores.join(", ")} updated${counts.length ? "" : at} — commit ${gitignores.length > 1 ? "them" : "it"}`);
+  }
+  const systemMessage = displaySafe(`skilletor: ${parts.join(", ") || `changes applied${at}`}`);
 
   const ctx: string[] = [];
   if (changed.length) {

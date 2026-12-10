@@ -227,7 +227,10 @@ for (const harness of HARNESSES) {
       new State(e.ctx.stateRoot).trust("team", { kind: "git", address: url });
       assert.deepEqual(await e.prompt(e.main), {});
       const trusted = await e.prompt(other);
-      assert.match(trusted.systemMessage ?? "", new RegExp(`^skilletor: 1 item\\(s\\) updated, .* in ${escaped(other + trustLine(harness, other))}$`));
+      assert.match(
+        trusted.systemMessage ?? "",
+        new RegExp(`^skilletor: 1 item\\(s\\) updated in ${escaped(other)}, .* updated — commit (it|them)${escaped(trustLine(harness, other))}$`),
+      );
       assert.equal(readFileSync(e.skillAt(other, "foo"), "utf8"), SKILL("foo"));
     } finally {
       e.cleanup();
@@ -299,9 +302,10 @@ test("k152 hermes: the trust hint comes with a skill Hermes loads, not with an a
     const codexCopy = await e.prompt(viaCodex);
     assert.equal(existsSync(join(viaCodex, ".agents", "skills", "foo", "SKILL.md")), true);
     assert.equal(existsSync(join(viaCodex, ".hermes")), false);
+    // k206: the checkout follows the counts, as spec §8 shows it; the commit hint stays last.
     assert.equal(
       codexCopy.systemMessage,
-      `skilletor: 1 item(s) updated, .claude/.gitignore, .worktreeinclude updated — commit them in ${viaCodex}${trustLine("hermes", viaCodex)}`,
+      `skilletor: 1 item(s) updated in ${viaCodex}, .claude/.gitignore, .worktreeinclude updated — commit them${trustLine("hermes", viaCodex)}`,
     );
     assert.deepEqual(codexCopy.hookSpecificOutput?.additionalContext?.split("\n"), [
       `skilletor: in ${viaCodex}:`,

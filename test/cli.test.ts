@@ -799,8 +799,8 @@ test("k147: hook cwd-changed syncs the checkout moved into, not CLAUDE_PROJECT_D
   assert.equal(hook.status, 0, hook.stderr);
   const out = JSON.parse(hook.stdout);
   assert.deepEqual(Object.keys(out), ["systemMessage"]);
-  assert.match(out.systemMessage, /^skilletor: 1 item\(s\) updated, .* in (.*)$/);
-  assert.ok(out.systemMessage.endsWith(` in ${root}`), out.systemMessage);
+  assert.ok(out.systemMessage.startsWith(`skilletor: 1 item(s) updated in ${root}, `), out.systemMessage);
+  assert.match(out.systemMessage, / updated — commit (it|them)$/);
   assert.equal(readFileSync(join(moved, ".claude", "skills", "foo", "SKILL.md"), "utf8"), "---\nname: foo\ndescription: foo\n---\nFOO\n");
   assert.equal(existsSync(join(moved, "sub", ".claude")), false);
   assert.equal(existsSync(join(session, ".claude", "skilletor.lock.json")), false);

@@ -134,7 +134,7 @@ test("claude-code post-tool-use, cwd-changed and user-prompt-submit answer in th
   assert.deepEqual([post.status, post.stderr], [0, ""], post.stderr);
   const moved = JSON.parse(post.stdout);
   assert.deepEqual(Object.keys(moved), ["systemMessage", "hookSpecificOutput"]);
-  assert.ok(moved.systemMessage.endsWith(` in ${m.other}`), moved.systemMessage);
+  assert.ok(moved.systemMessage.startsWith(`skilletor: 1 item(s) updated in ${m.other}`), moved.systemMessage);
   assert.equal(moved.hookSpecificOutput.hookEventName, "PostToolUse");
   assert.ok(moved.hookSpecificOutput.additionalContext.startsWith(`skilletor: in ${m.other}:\n`));
   assert.equal(m.lock(m.other), true);
@@ -146,7 +146,7 @@ test("claude-code post-tool-use, cwd-changed and user-prompt-submit answer in th
   assert.deepEqual([cwd.status, cwd.stderr], [0, ""], cwd.stderr);
   const line = JSON.parse(cwd.stdout);
   assert.deepEqual(Object.keys(line), ["systemMessage"]);
-  assert.ok(line.systemMessage.endsWith(` in ${third.proj}`), line.systemMessage);
+  assert.ok(line.systemMessage.startsWith(`skilletor: 1 item(s) updated in ${third.proj}`), line.systemMessage);
 
   // A background sync's report waits for the next prompt.
   const fourth = machine("cc-events-fourth");

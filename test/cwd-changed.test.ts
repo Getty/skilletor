@@ -217,7 +217,7 @@ test("k147: a move into a checkout with an untrusted source warns and fetches no
 
     new State(e.ctx.stateRoot).trust("team", { kind: "git", address: url });
     const trusted = await runHook("cwd-changed", move(e.main, other), e.ctx);
-    assert.match(trusted.systemMessage ?? "", new RegExp(`^skilletor: 1 item\\(s\\) updated, .* in ${esc(other)}$`));
+    assert.match(trusted.systemMessage ?? "", new RegExp(`^skilletor: 1 item\\(s\\) updated in ${esc(other)}, .* updated — commit (it|them)$`));
     assert.equal(readFileSync(join(other, ".claude", "skills", "foo", "SKILL.md"), "utf8"), SKILL("foo"));
   } finally {
     e.cleanup();

@@ -110,8 +110,8 @@ function warn(message: string): HookOutput {
   return { systemMessage: displaySafe(`skilletor: ${message}`) };
 }
 
-function toOutput(report: SyncReport, eventName: string): HookOutput {
-  const h = reportHook(report);
+function toOutput(report: SyncReport, eventName: string, where?: string): HookOutput {
+  const h = reportHook(report, where);
   if (!h.systemMessage && !h.additionalContext) return {};
   return {
     systemMessage: h.systemMessage,
@@ -355,14 +355,14 @@ function cannotSync(dir: string, message: string): HookOutput {
 /** A move's report: the line says where, and what to run there for what is left – trusting a
  *  source, or a sync that shows each warning and conflict; the context says where first. */
 function movedOutput(report: SyncReport, dir: string, eventName: string): HookOutput {
-  const out = toOutput(report, eventName);
+  const out = toOutput(report, eventName, dir);
   if (!out.systemMessage) return out;
   const fixes = [
     ...new Set(report.scopes.flatMap((s) => s.trustRequests.map((t) => `skilletor trust ${t.name}`))),
     ...(report.scopes.some((s) => s.warnings.length > 0 || s.conflicts.length > 0) ? ["skilletor sync"] : []),
   ];
   const result: HookOutput = {
-    systemMessage: displaySafe(`${out.systemMessage} in ${dir}${fixes.length ? ` — run there: ${fixes.join("; ")}` : ""}`),
+    systemMessage: displaySafe(`${out.systemMessage}${fixes.length ? ` — run there: ${fixes.join("; ")}` : ""}`),
   };
   const context = out.hookSpecificOutput?.additionalContext;
   if (context) result.hookSpecificOutput = { hookEventName: eventName, additionalContext: `${displaySafe(`skilletor: in ${dir}:`)}\n${context}` };

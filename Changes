@@ -8,8 +8,11 @@ Revision history for skilletor and Skilletor, its Perl distribution
   - The bundled skill's description also triggers on a worktree or other
     checkout missing its installed items and on `agent-bun-runtime: `
     lines.
+  - A sync after moving into another checkout names it after the counts,
+    as the docs show it: "1 item(s) updated in <dir>, .claude/.gitignore
+    updated — commit it".
 
-0.11.1    2026-12-07 23:57:47Z
+0.11.1   2026-12-07 23:57:47Z
   - Fix: on Windows every git call of sync, hooks and the source probe
     opens a console window of its own when the process has none (the
     detached background sync, hook runs): visible popups on every prompt.
