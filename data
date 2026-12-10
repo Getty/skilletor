@@ -1,0 +1,18 @@
+---
+class: standard
+completed: 2026-12-10T03:03:43Z
+created: 2026-11-19T08:34:02Z
+id: 264
+priority: low
+started: 2026-12-10T03:03:43Z
+status: done
+tags:
+- perl
+- test
+title: 't/00-load.t: its module list lacks Skilletor::Hooks'
+updated: 2026-12-10T03:03:43Z
+---
+
+Found during k261: t/00-load.t loads a hand-written list of modules and Skilletor::Hooks is not on it. t/03-load-win32-signals.t (k261) loads every module under lib/ and covers it, so nothing is unloaded today, but the hand list drifts. Done when t/00-load.t covers every module under lib/ (its list completed, or read from lib/ the way t/03 does).
+
+Closed 2026-12-10: Perl engine removed in f533d95; skilletor is TypeScript only since 0.11.0. t/00-load.t is gone (729fbee, f533d95).
