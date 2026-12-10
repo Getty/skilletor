@@ -1,7 +1,7 @@
 # skilletor conformance cases
 
-Cases that pin how a skilletor engine resolves and installs, run against the TypeScript
-engine (`src/`, the reference) and its CLI. Each case is a config, a few source trees and what an engine must make of them: the
+Cases that pin how skilletor resolves and installs, run against `src/` and its CLI. Each case
+is a config, a few source trees and what skilletor must make of them: the
 items each scope resolves to and, for sync cases, the files written for the selected targets,
 the lock bytes and what `check` and `status` say afterwards; for `cli` steps, what a
 command line prints and exits with, byte for byte.
@@ -11,7 +11,7 @@ this checkout's bundle by default and against any other CLI on request (below), 
 expectations holds every CLI to the same bytes.
 
 The format is plain JSON and plain file trees, nothing language-specific: a runner needs a
-JSON parser, a directory copy, `git`, a way to run a program, and its engine.
+JSON parser, a directory copy, `git` and a way to run a program.
 
 ## Layout
 
@@ -28,7 +28,6 @@ conformance/cases/<NN-slug>/
     project/…          relative to ${PROJECT}
     cwd/…              relative to ${TMP}/cwd
   expected/<step>.executables.json  the files of that tree that carry the executable bit, when any do
-  expected.<engine>/…  an engine's own expectations, where it differs (below)
 ```
 
 ### Escaped names
@@ -68,16 +67,7 @@ Cases run in name order, each in a fresh temp dir; none depends on another.
     { "id": "check", "op": "check" },
     { "id": "status", "op": "status" },
     { "id": "help", "op": "cli", "argv": ["--help"], "version": true }
-  ],
-  "engines": {
-    "other": {
-      "skip": "why the whole case does not apply (optional)",
-      "steps": {
-        "sync": { "skip": "why this step does not apply" },
-        "status": { "expected": "expected.other/status" }
-      }
-    }
-  }
+  ]
 }
 ```
 
@@ -96,25 +86,6 @@ Cases run in name order, each in a fresh temp dir; none depends on another.
 | `steps[].force` | `sync` only: `--force`. Default `false`. |
 | `steps[].argv`, `cwd`, `env`, `stdin`, `version` | `cli` only (below). |
 | `steps[].tree` | After the step, compare the file trees with `expected/<id>/` and their executable bits with `expected/<id>.executables.json` (below). Default `false`. |
-| `engines` | Optional. Where an engine other than the reference does not, or not yet, do what TS does. |
-
-### Engine variants
-
-TypeScript is the reference: its runner ignores `engines` and runs every step against
-`expected/`. Any other engine would read `engines.<its name>`, and nothing else is
-implied – a step without an entry there must match `expected/` exactly.
-
-- `skip` on the engine: the whole case is skipped by that engine, with the reason as the
-  skip message.
-- `steps.<id>.skip`: that step is skipped. Its effects are then missing for the later steps,
-  so a step that reads what a skipped one wrote (a `status` after a skipped `sync`) is
-  marked as well.
-- `steps.<id>.expected`: that engine compares against `<value>.json` and, for a tree step,
-  `<value>/` and `<value>.executables.json` (paths relative to the case dir) instead of
-  `expected/<id>`. Those files are that engine's and written by hand; the TS runner never
-  reads or regenerates them.
-
-No case has an engine variant today: every engine runs every step against `expected/`.
 
 ## Environment
 
@@ -229,7 +200,7 @@ any case.
 
 ## Operations
 
-| `op` | TS call | What is compared with `expected/<id>.json` |
+| `op` | Call | What is compared with `expected/<id>.json` |
 |---|---|---|
 | `resolve` | `resolveItems` (`src/engine.ts`) | the resolve view (below) |
 | `sync` | `sync` | the `SyncReport` as data – what `skilletor sync --json` prints, parsed |
@@ -435,7 +406,7 @@ key with `null`. Order that does matter lives in files and is compared there, by
 
 ## Regenerating and adding cases
 
-The TS engine is the reference, so its runner rewrites every expectation on POSIX (Windows
+The runner rewrites every expectation from this checkout on POSIX (Windows
 verification runs normally, but Windows update mode is refused because no existing oracle is
 there to distinguish native separators from literal escape data):
 

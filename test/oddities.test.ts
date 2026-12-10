@@ -1,4 +1,4 @@
-// k144: oddities the retired Perl port found in the reference (conformance/).
+// k144: edge cases of the engine pinned down as tests of their own, beside the conformance cases.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, writeFileSync } from "node:fs";

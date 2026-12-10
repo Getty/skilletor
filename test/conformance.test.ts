@@ -1,5 +1,5 @@
-// The TypeScript runner of the shared conformance cases (k143): `conformance/README.md` is the
-// format. TS is the reference, so
+// The runner of the conformance cases (k143): `conformance/README.md` is the format. This
+// checkout is the reference, so
 // `SKILLETOR_CONFORMANCE_UPDATE=1 bun run test` rewrites every expectation from this engine – review
 // the diff by hand against the spec before keeping it: an expectation that only mirrors the code
 // proves nothing.
@@ -8,7 +8,7 @@
 // own; nothing reads or writes the real home. Git sources are real repositories built from plain
 // trees, reached through `url.<file>.insteadOf` – fetch, cache naming and `check`'s ls-remote run
 // as for a remote, offline. A `cli` step runs a CLI – this checkout's bundle, or the one
-// SKILLETOR_CONFORMANCE_CLI names (a packed binary, say) – in an environment built from nothing.
+// SKILLETOR_CONFORMANCE_CLI names (another build, say) – in an environment built from nothing.
 import { after, test, type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
@@ -78,7 +78,6 @@ interface Case {
   /** `false`: no Claude Code marker is written, so no harness is detected (README: case.json). */
   claude?: boolean;
   steps: Step[];
-  engines?: Record<string, { skip?: string; steps?: Record<string, { skip?: string; expected?: string }> }>;
 }
 
 /** Every file under `dir`, relative and `/`-separated, sorted; `skip` holds relative paths left out. */
@@ -470,8 +469,8 @@ async function runStep(step: Step, ctx: EngineContext): Promise<unknown> {
 let bundleDir: string | undefined;
 let cliPrefix: Promise<string[]> | undefined;
 
-/** The argv prefix of every `cli` step: SKILLETOR_CONFORMANCE_CLI, else node and this checkout's
- *  bundle, built once (as test/cli.test.ts builds it). */
+/** The argv prefix of every `cli` step: SKILLETOR_CONFORMANCE_CLI, else the running Bun and this
+ *  checkout's bundle, built once (as test/cli.test.ts builds it). */
 function cli(): Promise<string[]> {
   cliPrefix ??= (async () => {
     if (CLI_OVERRIDE !== undefined) {
@@ -482,7 +481,7 @@ function cli(): Promise<string[]> {
       return prefix as string[];
     }
     bundleDir = mkdtempSync(join(tmpdir(), "skilletor-conformance-cli-"));
-    const bundle = join(bundleDir, "skilletor.mjs"); // .mjs: Node runs the ESM bundle as ESM
+    const bundle = join(bundleDir, "skilletor.mjs");
     buildTo(bundle);
     return [process.execPath, bundle];
   })();

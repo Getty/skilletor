@@ -352,10 +352,9 @@ test("k255: markChecked drops the marks of gone project dirs and relative keys, 
 
 // ---- read once --------------------------------------------------------------
 // k250: a session start read sources-read.json six times – its check once per scope, its sync
-// twice per scope – and the Perl port took a quarter of a second for each parse of a 300 KB
-// file. A readOnce state parses each file once and drops a file from what it read when it writes
-// it, and withLock starts and ends with nothing read: so a check reads each file once, and so
-// does the holder of the sync lock, the one writer of the records a sync keeps.
+// twice per scope. A readOnce state parses each file once and drops a file from what it read
+// when it writes it, and withLock starts and ends with nothing read: so a check reads each file
+// once, and so does the holder of the sync lock, the one writer of the records a sync keeps.
 
 /** Two live scopes' lock paths: their `.claude` dirs exist, so no put drops them. */
 function liveScopes(dir: string): [string, string] {

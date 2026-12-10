@@ -9,7 +9,7 @@ import { claudeOnlyEnv, homeEnv } from "./helpers/harness.ts";
 import { makeTmpDir, type TmpDir } from "./helpers/tmp.ts";
 
 let tmp: TmpDir;
-// Written as .mjs so Node runs the ESM bundle as ESM even outside a package.json.
+// This checkout's bundle, built once into the temp dir.
 let bundle: string;
 // k123: the cwd of a spawn that names none – an empty directory outside git, so a command or
 // hook without --project-dir or a cwd of its own never takes this checkout, whose

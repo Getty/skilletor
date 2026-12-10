@@ -323,7 +323,7 @@ test("k250: a session start reads each record file once for its check and once u
 });
 
 // Asserts (k133): the default background trigger starts `<bin> hook __sync-background` with the
-// running node, detached and unreferenced, with no stdio, the project in SKILLETOR_PROJECT_DIR –
+// running Bun, detached and unreferenced, with no stdio, the project in SKILLETOR_PROJECT_DIR –
 // and windowsHide, so a background sync on Windows opens no console window. Without a binPath
 // it starts nothing.
 test("k133: the default background spawn is detached, silent and hides its window", () => {
