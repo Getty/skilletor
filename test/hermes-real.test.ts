@@ -428,7 +428,7 @@ out["scan"] = [scan.verdict, [f"{f.severity} {f.file}: {f.description}" for f in
 // SKILLETOR_HERMES_INSTALL=1.
 const network = skip || (process.env.SKILLETOR_HERMES_INSTALL === "1" ? false : "set SKILLETOR_HERMES_INSTALL=1 (downloads Hermes' plugin runtime)");
 
-test("`hermes plugins install <git URL>#hermes/skilletor --enable`: enabled, finds the CLI by the home's .env or PATH, updates", { skip: network }, () => {
+test("`hermes plugins install <git URL>#hermes/skilletor --enable`: enabled, finds the CLI by the home's .env or PATH, updates", { skip: network, timeout: 300_000 }, () => {
   const m = machine({ enabled: [] });
   // An upstream with this checkout's plugin directory where it lies here (a file:// clone of
   // the checkout itself would take its last commit, not the tree under test).
@@ -526,7 +526,7 @@ function userMessages(chats: { messages: { role: string; content: unknown }[]; t
   return turn.messages.filter((m) => m.role === "user").map((m) => String(m.content));
 }
 
-test("a real turn: `hermes chat -q` syncs at the session's start and the model reads the report with the user's message", { skip }, async () => {
+test("a real turn: `hermes chat -q` syncs at the session's start and the model reads the report with the user's message", { skip, timeout: 300_000 }, async () => {
   const stub = await modelStub();
   try {
     const m = machine();
