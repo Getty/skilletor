@@ -1,0 +1,18 @@
+---
+class: standard
+completed: 2026-12-10T03:05:27Z
+created: 2026-11-19T09:16:49Z
+id: 268
+priority: medium
+started: 2026-12-10T03:05:27Z
+status: done
+tags:
+- release
+- marketplace
+title: Marketplace entries list skilletor as MIT; 0.8.0 is Artistic-2.0
+updated: 2026-12-10T03:05:27Z
+---
+
+Found during k258. Getty/marketplace lists skilletor with license MIT (.claude-plugin/marketplace.json entry, and the README table). From 0.8.0 on skilletor is Artistic-2.0 (LICENSE, package.json, both plugin manifests). The marketplace entries name no version (Claude: git url without ref, Codex: ref main), so once ack-paket is in main the marketplace serves Artistic-2.0 code under an MIT label. The marketplace repo has no karr board, hence this card here. Any edit to Getty/marketplace is under the publish gate: needs the maintainer's go-ahead; release-manager's pre-release audit covers the marketplace entry.
+
+Closed 2026-12-10: done in the marketplace (dee4c8c, 'skilletor is Artistic-2.0 since 0.8.0'); both entries now carry Artistic-2.0 and ref v0.11.1.
