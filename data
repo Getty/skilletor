@@ -1,0 +1,78 @@
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":260,"ts":"2026-12-10T03:25:40Z"}
+{"action":"move","agent":"Torsten Raudssus","detail":"done","task_id":260,"ts":"2026-12-10T03:25:48Z"}
+{"action":"move","agent":"skilletor-release-manager","detail":"done","task_id":291,"ts":"2026-12-10T03:26:04Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":170,"ts":"2026-12-10T03:26:36Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":214,"ts":"2026-12-10T03:26:42Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":150,"ts":"2026-12-10T03:26:48Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":155,"ts":"2026-12-10T03:26:54Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":245,"ts":"2026-12-10T03:26:59Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":289,"ts":"2026-12-10T03:27:04Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":293,"ts":"2026-12-10T03:27:10Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":296,"ts":"2026-12-10T03:27:16Z"}
+{"action":"create","agent":"Torsten Raudssus","detail":"backlog","task_id":301,"ts":"2026-12-10T03:27:21Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":218,"ts":"2026-12-10T03:28:55Z"}
+{"action":"move","agent":"Torsten Raudssus","detail":"done","task_id":218,"ts":"2026-12-10T03:29:00Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":298,"ts":"2026-12-10T03:29:06Z"}
+{"action":"move","agent":"Torsten Raudssus","detail":"done","task_id":298,"ts":"2026-12-10T03:29:12Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":288,"ts":"2026-12-10T03:29:17Z"}
+{"action":"move","agent":"Torsten Raudssus","detail":"done","task_id":288,"ts":"2026-12-10T03:29:23Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":295,"ts":"2026-12-10T03:29:29Z"}
+{"action":"move","agent":"Torsten Raudssus","detail":"done","task_id":295,"ts":"2026-12-10T03:29:35Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":156,"ts":"2026-12-10T03:29:42Z"}
+{"action":"move","agent":"Torsten Raudssus","detail":"done","task_id":156,"ts":"2026-12-10T03:29:48Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":301,"ts":"2026-12-10T03:29:54Z"}
+{"action":"move","agent":"Torsten Raudssus","detail":"done","task_id":301,"ts":"2026-12-10T03:29:59Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":265,"ts":"2026-12-10T03:30:05Z"}
+{"action":"move","agent":"Torsten Raudssus","detail":"done","task_id":265,"ts":"2026-12-10T03:30:11Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":300,"ts":"2026-12-10T03:30:16Z"}
+{"action":"move","agent":"Torsten Raudssus","detail":"done","task_id":300,"ts":"2026-12-10T03:30:21Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":206,"ts":"2026-12-10T03:50:04Z"}
+{"action":"move","agent":"Torsten Raudssus","detail":"done","task_id":206,"ts":"2026-12-10T03:50:10Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":212,"ts":"2026-12-10T04:09:17Z"}
+{"action":"move","agent":"Torsten Raudssus","detail":"done","task_id":212,"ts":"2026-12-10T04:09:22Z"}
+{"action":"create","agent":"Torsten Raudssus","detail":"backlog","task_id":302,"ts":"2026-12-10T04:09:40Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":257,"ts":"2026-12-10T04:39:00Z"}
+{"action":"move","agent":"Torsten Raudssus","detail":"done","task_id":257,"ts":"2026-12-10T04:39:05Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":294,"ts":"2026-12-10T05:03:29Z"}
+{"action":"move","agent":"Torsten Raudssus","detail":"done","task_id":294,"ts":"2026-12-10T05:03:37Z"}
+{"action":"create","agent":"Torsten Raudssus","detail":"backlog","task_id":303,"ts":"2026-12-10T05:10:52Z"}
+{"action":"move","agent":"skilletor-worker","detail":"in-progress","task_id":303,"ts":"2026-12-10T05:11:48Z"}
+{"action":"edit","agent":"skilletor-worker","detail":"in-progress","task_id":303,"ts":"2026-12-10T05:13:02Z"}
+{"action":"handoff","agent":"skilletor-worker","detail":"review","task_id":303,"ts":"2026-12-10T05:23:17Z"}
+{"action":"create","agent":"Torsten Raudssus","detail":"backlog","task_id":304,"ts":"2026-12-10T05:36:11Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"review","task_id":303,"ts":"2026-12-10T05:36:50Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"review","task_id":303,"ts":"2026-12-10T05:36:55Z"}
+{"action":"move","agent":"Torsten Raudssus","detail":"done","task_id":303,"ts":"2026-12-10T05:37:33Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"done","task_id":303,"ts":"2026-12-10T05:37:40Z"}
+{"action":"create","agent":"Torsten Raudssus","detail":"backlog","task_id":305,"ts":"2026-12-10T15:40:33Z"}
+{"action":"create","agent":"Torsten Raudssus","detail":"backlog","task_id":306,"ts":"2026-12-10T15:40:41Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"backlog","task_id":305,"ts":"2026-12-10T15:41:17Z"}
+{"action":"move","agent":"skilletor-worker","detail":"in-progress","task_id":305,"ts":"2026-12-10T15:41:41Z"}
+{"action":"edit","agent":"skilletor-worker","detail":"in-progress","task_id":305,"ts":"2026-12-10T15:42:16Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"done","task_id":143,"ts":"2026-12-10T15:44:57Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"done","task_id":147,"ts":"2026-12-10T15:45:07Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"done","task_id":149,"ts":"2026-12-10T15:45:19Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"done","task_id":152,"ts":"2026-12-10T15:45:30Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"done","task_id":158,"ts":"2026-12-10T15:45:41Z"}
+{"action":"edit","agent":"skilletor","detail":"done","task_id":17,"ts":"2026-12-10T15:45:53Z"}
+{"action":"edit","agent":"skilletor-worker-k191","detail":"done","task_id":191,"ts":"2026-12-10T15:46:05Z"}
+{"action":"edit","agent":"ack-paket","detail":"done","task_id":196,"ts":"2026-12-10T15:46:17Z"}
+{"action":"edit","agent":"skilletor-finish-review","detail":"done","task_id":197,"ts":"2026-12-10T15:46:29Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"done","task_id":202,"ts":"2026-12-10T15:46:39Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"done","task_id":211,"ts":"2026-12-10T15:46:50Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"done","task_id":213,"ts":"2026-12-10T15:47:02Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"done","task_id":241,"ts":"2026-12-10T15:47:14Z"}
+{"action":"edit","agent":"ack-paket","detail":"done","task_id":250,"ts":"2026-12-10T15:47:25Z"}
+{"action":"edit","agent":"ack-paket","detail":"done","task_id":251,"ts":"2026-12-10T15:47:37Z"}
+{"action":"edit","agent":"ack-paket","detail":"done","task_id":252,"ts":"2026-12-10T15:47:48Z"}
+{"action":"edit","agent":"ack-paket","detail":"done","task_id":253,"ts":"2026-12-10T15:47:59Z"}
+{"action":"edit","agent":"ack-paket","detail":"done","task_id":254,"ts":"2026-12-10T15:48:10Z"}
+{"action":"edit","agent":"ack-paket","detail":"done","task_id":255,"ts":"2026-12-10T15:48:27Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"done","task_id":257,"ts":"2026-12-10T15:48:38Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"done","task_id":271,"ts":"2026-12-10T15:48:49Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"done","task_id":272,"ts":"2026-12-10T15:49:00Z"}
+{"action":"edit","agent":"ct-1124","detail":"done","task_id":273,"ts":"2026-12-10T15:49:12Z"}
+{"action":"edit","agent":"Torsten Raudssus","detail":"done","task_id":68,"ts":"2026-12-10T15:49:24Z"}
+{"action":"handoff","agent":"skilletor-worker","detail":"review","task_id":305,"ts":"2026-12-10T16:04:08Z"}
+{"action":"move","agent":"skilletor","detail":"done","task_id":305,"ts":"2026-12-10T16:09:32Z"}
+{"action":"edit","agent":"skilletor","detail":"done","task_id":305,"ts":"2026-12-10T16:09:42Z"}
