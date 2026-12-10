@@ -1,0 +1,18 @@
+---
+class: standard
+completed: 2026-12-10T03:29:12Z
+created: 2026-12-06T18:33:30Z
+id: 298
+priority: medium
+started: 2026-12-10T03:29:12Z
+status: done
+tags:
+- test
+- hermes
+title: 'hermes-real: ''a real turn'' times out at the suite''s 60 s on this host'
+updated: 2026-12-10T03:29:12Z
+---
+
+test/hermes-real.test.ts "a real turn: hermes chat -q syncs at the session start and the model reads the report with the user message" fails with a timeout at 60000 ms when a local Hermes Agent is present, so `bun run test` is red on such a host. Reproduced at HEAD a0aebe0 in a clean worktree (60.55 s, timeout) and with the k297 change; run alone with --timeout=300000 it passes in about 73 s. The test needs its own longer timeout (or a gate like SKILLETOR_HERMES_INSTALL), not the suite-wide 60 s. Found while reviewing k297.
+
+Committed as 181c98a.
