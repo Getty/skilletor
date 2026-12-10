@@ -7,7 +7,10 @@ import { join, resolve as resolvePath } from "node:path";
 import { pathToFileURL } from "node:url";
 import { makeTmpDir } from "./helpers/tmp.ts";
 import { claudeOnly } from "./helpers/harness.ts";
-import { defaultBackground, MOVE_DEADLINE_MS, runHook, type HookContext, type HookOutput } from "../src/hooks.ts";
+import { main } from "@getty/agent-bun-runtime";
+import { codex } from "@getty/agent-bun-runtime/codex";
+import { hostInput } from "@getty/agent-bun-runtime/testing";
+import { defaultBackground, hookEffects, MOVE_DEADLINE_MS, runHook, type HookContext, type HookOutput } from "../src/hooks.ts";
 import { State } from "../src/state.ts";
 import { NO_SYMLINKS } from "./helpers/symlink.ts";
 import { readsOf } from "./helpers/reads.ts";
@@ -1053,6 +1056,41 @@ test("k50: a scope Codex is not a target of contributes no rules, even with a st
     writeFileSync(join(e.projectDir, ".codex", "skilletor-rules.md"), "stale\n");
     const out = await runHook("session-start", { source: "startup" }, both);
     assert.equal(out.hookSpecificOutput?.additionalContext, userFile);
+  } finally {
+    e.cleanup();
+  }
+});
+
+// k294: Asserts: a lone UTF-16 surrogate a config carries (a `\ud800` escape in skilletor.json,
+// here in an untrusted project source's address) reaches Codex's SessionStart answer escaped,
+// so the SDK's Codex codec – which refuses a string with a lone surrogate and, under the entry's
+// `onFailure: "silent"`, would drop the whole answer, rules included – delivers it: exit 0,
+// nothing on stderr, the rules first and the trust request after them, the warning line too.
+test("k294: a lone surrogate from the config does not cost Codex's SessionStart its answer", async () => {
+  const e = env();
+  try {
+    const { ctx, userFile, projectFile } = await codexRules(e);
+    const url = "https://example.invalid/team\ud800.git";
+    writeFileSync(join(e.projectDir, ".claude", "skilletor.json"),
+      JSON.stringify({ sources: { team: { git: url } }, install: { rules: ["prule@mine"], skills: ["foo@team"] } }));
+    assert.match(readFileSync(join(e.projectDir, ".claude", "skilletor.json"), "utf8"), /team\\ud800\.git/);
+    const out = await runHook("session-start", { source: "startup" }, ctx);
+
+    let stdout = "";
+    const stderr: string[] = [];
+    const code = await main({
+      codec: codex,
+      onFailure: "silent",
+      stdin: new Response(hostInput("codex", "SessionStart", { source: "startup" })).body!,
+      stdout: (bytes) => { stdout += new TextDecoder().decode(bytes); },
+      stderr: (line) => stderr.push(line),
+      handler: () => hookEffects(out, "session-start"),
+    });
+    assert.deepEqual([code, stderr], [0, []]);
+    const answer = JSON.parse(stdout);
+    assert.equal(answer.systemMessage, "skilletor: 1 warning(s)");
+    assert.equal(answer.hookSpecificOutput.additionalContext,
+      `${userFile}\n${projectFile}\n- untrusted source team (git https://example.invalid/team\\ud800.git); run: skilletor trust team`);
   } finally {
     e.cleanup();
   }

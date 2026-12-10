@@ -216,6 +216,18 @@ test("k87: displaySafe escapes control, bidi and invisible characters and keeps 
   assert.equal(displaySafe(EVIL), SHOWN);
 });
 
+// k294: Asserts: a lone UTF-16 surrogate – high or low, alone, at either end, or two in the wrong
+// order – shows as its `\uXXXX` escape, since the Codex codec refuses a string holding one and
+// would drop the whole hook answer; a valid pair (an emoji outside the BMP) stays as it is.
+test("k294: displaySafe escapes a lone surrogate and keeps a valid pair", () => {
+  assert.equal(displaySafe("a\ud800b"), "a\\ud800b");
+  assert.equal(displaySafe("a\udfffb"), "a\\udfffb");
+  assert.equal(displaySafe("\ud83d"), "\\ud83d");
+  assert.equal(displaySafe("\udc00\ud800"), "\\udc00\\ud800");
+  assert.equal(displaySafe("x👍y"), "x👍y");
+  assert.equal(displaySafe("🍳 𝔘"), "🍳 𝔘");
+});
+
 // Asserts: a trust request whose name and address carry EVIL, a conflict path from a source's
 // file names, a scope warning and a run-level warning show escaped in the text report, each
 // still on one line of its own, no raw character anywhere; the report's own line breaks stay.

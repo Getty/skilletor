@@ -54,8 +54,10 @@ export interface TrustRequest {
 /** What a display line never carries raw: control characters but tab (C0, DEL, C1), the Unicode
  *  bidi controls, the line and paragraph separators, and the invisible zero-width space, word
  *  joiner and BOM – whatever moves the cursor, recolors, reorders or hides text. ZWJ and ZWNJ
- *  stay: emoji sequences and scripts need them. */
-const UNSAFE = /(?!\t)[\p{Cc}\p{Bidi_Control}\u200B\u2028\u2029\u2060\uFEFF]/gu;
+ *  stay: emoji sequences and scripts need them. And a lone UTF-16 surrogate (`\p{Cs}`; with the
+ *  `u` flag a valid pair is one code point, not `Cs`): the SDK's Codex codec refuses a string
+ *  holding one, which would drop the whole hook answer (k294). */
+const UNSAFE = /(?!\t)[\p{Cc}\p{Bidi_Control}\p{Cs}\u200B\u2028\u2029\u2060\uFEFF]/gu;
 
 /**
  * One display line safe for a terminal and the model's context (spec §8): each UNSAFE character

@@ -1,6 +1,8 @@
 Revision history for skilletor and Skilletor, its Perl distribution
 
 {{$NEXT}}
+  - A lone UTF-16 surrogate in a config value shows as \ud800 in hook and
+    report lines, and Codex keeps the hook's answer, rules included.
   - A stored hook report drops the reports of projects whose directory is
     gone, as the last-check marks do.
   - skilletor check and the SessionStart check ask a source's remote once

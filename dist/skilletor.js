@@ -11723,7 +11723,7 @@ function activationOf(it) {
   const harness = parseLockKey(it.key).harness;
   return (harness && HARNESS_ACTIVATION[harness]) ?? ACTIVATION[it.type];
 }
-var UNSAFE = /(?!\t)[\p{Cc}\p{Bidi_Control}\u200B\u2028\u2029\u2060\uFEFF]/gu;
+var UNSAFE = /(?!\t)[\p{Cc}\p{Bidi_Control}\p{Cs}\u200B\u2028\u2029\u2060\uFEFF]/gu;
 function displaySafe(line) {
   return line.replace(UNSAFE, (c) => c < " " ? JSON.stringify(c).slice(1, -1) : `\\u${c.codePointAt(0).toString(16).padStart(4, "0")}`);
 }
