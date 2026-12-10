@@ -3,6 +3,8 @@ Revision history for skilletor and Skilletor, its Perl distribution
 {{$NEXT}}
   - Fix: the Hermes plugin logs a failed ensure as `skilletor: ensure
     failed: <line>`.
+  - install.sh stops when git is found but does not run (the macOS stub
+    without the Command Line Tools) and names `xcode-select --install`.
 
 0.11.1    2026-12-07 23:57:47Z
   - Fix: on Windows every git call of sync, hooks and the source probe

@@ -339,6 +339,24 @@ test("neither Node.js nor Bun on PATH: sh, awk and git install the plugin's shim
   }
 });
 
+// k295: macOS without the Xcode Command Line Tools has /usr/bin/git, a stub that passes
+// `command -v git` and exits 1 when run. Asserts: with such a git, on a bare PATH with claude,
+// the script stops before any step – exit 1, one line naming `xcode-select --install`, no
+// claude call, no shim.
+test("a git that is found but does not run stops the install and names xcode-select --install", { skip: bareSkip }, () => {
+  const stubTools = join(tmp.dir, "stub-git-tools");
+  mkdirSync(stubTools);
+  for (const name of BARE_TOOLS) if (name !== "git") symlinkSync(findOnPath(name), join(stubTools, name));
+  writeFileSync(join(stubTools, "git"), "#!/bin/sh\necho 'xcode-select: note: No developer tools were found.' >&2\nexit 1\n");
+  chmodSync(join(stubTools, "git"), 0o755);
+  const m = machine("stub-git", { toolPath: stubTools });
+  const r = pipeScript(m);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /^skilletor install: git .*xcode-select --install/m);
+  assert.deepEqual(calls(m), []);
+  assert.equal(existsSync(join(m.home, ".local", "bin", "skilletor")), false);
+});
+
 test("a starter that cannot run fails the install with its own line", { skip }, () => {
   const m = machine("nostarter", { claude: false });
   const src = sourceRepo("nostarter");

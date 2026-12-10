@@ -367,6 +367,9 @@ main() {
 
   command -v awk >/dev/null 2>&1 || die "awk is required but was not found on PATH."
   command -v git >/dev/null 2>&1 || die "git is required but was not found on PATH."
+  # macOS without the Command Line Tools has a git stub that is found but only exits 1.
+  quiet_stdin git --version >/dev/null 2>&1 ||
+    die "git is on PATH but does not run; on macOS install the Command Line Tools: \`xcode-select --install\`."
   mkdir -p -- "$bin_dir" || die "could not create $bin_dir."
   target=$bin_dir/skilletor
 
