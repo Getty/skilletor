@@ -1,0 +1,18 @@
+---
+class: standard
+created: 2026-11-14T01:49:50Z
+id: 214
+priority: low
+status: backlog
+tags:
+- ts
+- cli
+title: 'CLI: array sources and command-line names with a newline give misleading errors'
+updated: 2026-12-10T03:26:42Z
+---
+
+Found by the Perl port, still true in the TS code (verified 2026-12-10 on 0.11.1).
+(1) sourceEntry (src/config.ts) treats a `sources` JSON array as a declaration map: `add length <dir>` reports `source "length" ... is 0`, `source remove nope` says "not declared", where config load says `sources must be an object`. Guard it to plain objects (not null, not an array), with a test.
+(2) A name given on the command line to trust / source remove is put raw into the error (`unknown source: ...`, `source "..." is not declared ...`); printText splits on its newline, so a single error spans two lines. Quote it (JSON.stringify or displaySafe at construction); regenerate case 80 if its text moves.
+(3) Note only: withHermesTrust would print "undefined" for an output without a line; unreachable today (its only caller returns early).
+Next step: skilletor-worker, one commit with red tests for (1) and (2).
