@@ -24,7 +24,7 @@ function env(harnesses: Harness[]) {
     projectDir,
     stateRoot: join(tmp.dir, "state"),
     host: { name: "box", os: "linux" },
-    user: { name: "getty", home },
+    user: { name: "user", home },
     markers: { claude: [markerOf("claude")], codex: [markerOf("codex")] },
     codexHome: join(tmp.dir, "codex-home"), // not under home: $CODEX_HOME is its own root
     isGitWorkTree: () => false,

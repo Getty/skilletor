@@ -63,7 +63,7 @@ function env(t: TestContext) {
     home,
     stateRoot: join(tmp.dir, "state"),
     host: { name: "box", os: "linux" },
-    user: { name: "getty", home },
+    user: { name: "user", home },
     markers: claudeOnly(home),
     isGitWorkTree: () => false,
   };

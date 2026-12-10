@@ -28,7 +28,7 @@ function env() {
     projectDir,
     stateRoot,
     host: { name: "box", os: "linux" },
-    user: { name: "getty", home },
+    user: { name: "user", home },
     markers: claudeOnly(home),
     isGitWorkTree: () => false, // never the real location of the temp dir
   };

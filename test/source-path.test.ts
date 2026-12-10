@@ -394,7 +394,7 @@ function env() {
     stateRoot: join(tmp.dir, "state"),
     cacheRoot: join(tmp.dir, "cache"),
     host: { name: "box", os: "linux" },
-    user: { name: "getty", home },
+    user: { name: "user", home },
     markers: claudeOnly(home),
     isGitWorkTree: () => false, // never the real location of the temp dir
     gitTracked: () => [],

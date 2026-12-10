@@ -31,7 +31,7 @@ function env(harnesses: Harness[]) {
     projectDir,
     stateRoot: join(tmp.dir, "state"),
     host: { name: "box", os: "linux" },
-    user: { name: "getty", home },
+    user: { name: "user", home },
     markers: { claude: [markerOf("claude")], codex: [markerOf("codex")] },
     codexHome: join(home, ".codex"), // never the real $CODEX_HOME
     isGitWorkTree: () => false, // never the real location of the temp dir

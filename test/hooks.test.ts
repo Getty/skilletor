@@ -27,7 +27,7 @@ function env() {
     projectDir,
     stateRoot: join(tmp.dir, "state"),
     host: { name: "box", os: "linux" },
-    user: { name: "getty", home },
+    user: { name: "user", home },
     markers: claudeOnly(home),
     isGitWorkTree: () => false, // never the real location of the temp dir
     background: () => backgroundCalls.push(Date.now()),

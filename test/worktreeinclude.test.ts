@@ -27,7 +27,7 @@ function env(harnesses: Harness[] = ["claude"]) {
     projectDir,
     stateRoot: join(tmp.dir, "state"),
     host: { name: "box", os: "linux" },
-    user: { name: "getty", home },
+    user: { name: "user", home },
     markers: { claude: [markerOf("claude")], codex: [markerOf("codex")] },
     codexHome: join(home, ".codex"), // never the real $CODEX_HOME
     hermesHome: join(tmp.dir, "hermes-home"), // never the real $HERMES_HOME

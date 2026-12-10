@@ -33,7 +33,7 @@ function env() {
     projectDir: main, // CLAUDE_PROJECT_DIR: the session started in `main`
     stateRoot: join(dir, "state"),
     host: { name: "box", os: "linux" },
-    user: { name: "getty", home },
+    user: { name: "user", home },
     markers: claudeOnly(home),
     isGitWorkTree: () => false, // never the real location of the temp dir
     background: () => assert.fail("a move never starts a background sync"),

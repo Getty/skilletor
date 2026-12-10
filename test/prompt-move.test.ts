@@ -43,7 +43,7 @@ function env(harness: Harness) {
     home,
     stateRoot: join(dir, "state"),
     host: { name: "box", os: "linux" },
-    user: { name: "getty", home },
+    user: { name: "user", home },
     // Codex is detected by its home; Hermes never is – the user config names it (userCfg).
     markers: harness === "codex" ? { claude: [], codex: [home] } : { claude: [], codex: [] },
     codexHome: join(home, ".codex"),

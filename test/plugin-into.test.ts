@@ -26,7 +26,7 @@ function env(manifest: unknown = {}) {
   }
   const ctx: EngineContext = {
     home, projectDir, stateRoot: join(tmp.dir, "state"),
-    host: { name: "box", os: "linux" }, user: { name: "getty", home },
+    host: { name: "box", os: "linux" }, user: { name: "user", home },
     markers: claudeOnly(home), isGitWorkTree: () => false,
   };
   // A user-config source: trusted, usable by the project scope (spec §3).

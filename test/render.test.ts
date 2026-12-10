@@ -15,7 +15,7 @@ function ctx(vars: Record<string, unknown>): RenderContext {
     harness: "claude",
     target: { dir: "/tmp/target" },
     host: { name: "box", os: "linux" },
-    user: { name: "getty", home: "/home/getty" },
+    user: { name: "user", home: "/home/user" },
     item: { name: "demo", type: "skill", source: "shared" },
   };
 }
