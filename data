@@ -1,0 +1,24 @@
+---
+class: standard
+completed: 2026-12-10T05:37:33Z
+created: 2026-12-10T05:10:52Z
+id: 303
+priority: high
+started: 2026-12-10T05:11:48Z
+status: done
+tags:
+- deps
+- getty-bun
+title: Move skilletor to @getty/agent-bun-runtime 0.3.3
+updated: 2026-12-10T05:37:40Z
+---
+
+SDK exactly 0.3.3 (package.json, bun.lock, integrity from npm); source agent-bun-runtime at ref v0.3.3, project-scope sync, re-rendered skills/getty-bun-install and bootstrap/ starters; rebuilt dist/skilletor.js; docs naming v0.3.0 (docs/install.md, spec) updated; leftovers settled by 0.3.3 (Bun.write over 4 KB, abr k78) closed. All CI checks green locally (suite, check-dist, check-starters on a fresh clone); one hook run with real Claude Code -p (haiku, isolated HOME/CLAUDE_CONFIG_DIR/GETTY_HOME). One local commit on main, no push, no tag.
+
+2026-12-10 05:13 SDK pin 0.3.3 in package.json; bun.lock integrity matches npm. Bun 1.4.5 is in bootstrap/versions.json at abr v0.3.3. SDK diff 0.3.0..0.3.3 checked against src/: skilletor serves no PreToolUse hook (PreToolUse add-context irrelevant), reads invocation.native.input not invocation.tool (Codex hasTool change irrelevant), and has no workaround for Bun.write >4 KB (abr k78) in src/test/scripts; main() now writes via writeSync itself. No src/ change needed so far.
+
+2026-12-10 05:23 Done, uncommitted (tree commit-ready, 12 files): package.json SDK 0.3.3, bun.lock (integrity = npm sha512-tLqvv...BmQ==), .claude/skilletor.json ref v0.3.3, project sync re-rendered skills/getty-bun-install (SKILL.md, getty-bun.sh, getty-bun.ps1; .cmd unchanged), byte copies in bootstrap/ (cmp), dist/skilletor.js rebuilt (diff = SDK only: writeFd/writeSync output, PreToolUse tool-result placement, Codex hasTool), docs/install.md (v0.3.3 + 0.3.1 unzip fallback in Requirements), spec line 1420 (v0.3.3), Changes entry under NEXT. No src/ change: no workaround existed. Verified: frozen install, typecheck, bun run test 1473 pass / 20 skip / 0 fail, build, check-dist up to date; check-starters passes ('starters match a fresh render for Bun 1.4.5') in a throwaway clone with the candidate committed there (a worktree with copied uncommitted files always fails its git-status assertion). Open for main agent: bundled skill text stale vs 0.3.3 starters (skills/skilletor/references/runtime.md unzip and failure lines; references/hermes.md unzip hint) -> skill author. Real Claude Code -p hook run from the card body not done (not in my brief).
+
+Review (main agent) on the exact candidate, 14 files: bun install --frozen-lockfile, typecheck, test (1473 pass / 20 skip / 0 fail, 62 files), build, check-dist ok with Bun 1.4.5; check-starters ok in a throwaway clone with the candidate committed there. Real Claude Code 2.1.341 -p haiku, isolated HOME/CLAUDE_CONFIG_DIR/GETTY_HOME: cold start installed Bun 1.4.5 in about 6.7 s inside SessionStart, hook answers of 6148 and 5870 bytes delivered intact through the 0.3.3 writeSync path, all hooks exit 0. Bundled skill references runtime.md/hermes.md updated for the 0.3.1-0.3.3 starter lines. Follow-up seen in the live run: k304. Verdict: pass, ready to commit.
+
+Committed as f53081b
