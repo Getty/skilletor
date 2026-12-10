@@ -12024,7 +12024,7 @@ function makeBackend(backend, cacheRoot, timeoutMs) {
 function runResolver(cacheRoot, timeoutMs) {
   const runs = new Map;
   return (backend) => {
-    const key = JSON.stringify([backend.kind, backend.address, backend.ref ?? null]);
+    const key = backendKey(backend);
     let run = runs.get(key);
     if (!run) {
       run = makeBackend(backend, cacheRoot, timeoutMs).resolve();
@@ -12032,6 +12032,9 @@ function runResolver(cacheRoot, timeoutMs) {
     }
     return run;
   };
+}
+function backendKey(backend) {
+  return JSON.stringify([backend.kind, backend.address, backend.ref ?? null]);
 }
 function sourcesOf(config, scope) {
   return scope === "user" ? config.userSources : config.sources;
@@ -12988,6 +12991,8 @@ async function check(given, opts = {}) {
     scopes.push(["project", config.project]);
   if (targets.projectUnresolved && scopes.some(([scope]) => scope === "project"))
     out.warnings.push(...targets.warnings);
+  const answers = new Map;
+  const warned = new Set;
   for (const [scope, scopeCfg] of scopes) {
     if (scope === "project" && targets.projectUnresolved)
       continue;
@@ -13024,8 +13029,10 @@ async function check(given, opts = {}) {
       const src = sources.get(name);
       if (!src)
         continue;
+      let remote;
       try {
         const backend = resolveBackend(src, ctx.home);
+        remote = backendKey(backend);
         if (!state.isTrusted(name, backend)) {
           (out.trustRequests ??= []).push({ scope, ...trustRequestOf(name, backend) });
           continue;
@@ -13033,12 +13040,20 @@ async function check(given, opts = {}) {
         if (opts.local)
           continue;
         const version = checkedVersion(read[name], backend, oldLock, name);
-        const changed = await makeBackend(backend, cacheRoot, ctx.timeoutMs).check(version);
+        const asked = JSON.stringify([remote, version ?? null]);
+        let answer = answers.get(asked);
+        if (!answer)
+          answers.set(asked, answer = makeBackend(backend, cacheRoot, ctx.timeoutMs).check(version));
+        const changed = await answer;
         out.sources.push({ name, scope, changed });
         if (changed)
           out.changed = true;
       } catch (err) {
-        out.warnings.push(`source ${name}: ${err.message}`);
+        const warning = `source ${name}: ${err.message}`;
+        const once = JSON.stringify([remote ?? null, warning]);
+        if (!warned.has(once))
+          out.warnings.push(warning);
+        warned.add(once);
       }
     }
   }

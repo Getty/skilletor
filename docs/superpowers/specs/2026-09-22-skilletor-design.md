@@ -1231,7 +1231,7 @@ metadata-only checkout unambiguous on a machine with several harnesses.
 
 | Event | Behavior |
 |---|---|
-| `SessionStart` (`startup`, `resume`) | synchronous: `check` all sources in parallel (5 s network timeout per source) and the config against the lock (§14.3), `sync` on change; untrusted sources are named without a sync (§4.3) |
+| `SessionStart` (`startup`, `resume`) | synchronous: `check` all sources in parallel (5 s network timeout per source; a remote two scopes share is asked once and its failure is one warning) and the config against the lock (§14.3), `sync` on change; untrusted sources are named without a sync (§4.3) |
 | `UserPromptSubmit` | Codex and Hermes first: a session whose cwd is not the one its hook last looked at syncs the checkout it moved into, awaited (below). Then: not due → return immediately. Due → start a detached background `sync` (`windowsHide`: no console window on Windows, k133), return at once. If a `pending-report.json` exists → emit it as `additionalContext` and delete it |
 | `CwdChanged` (Claude Code only) | not awaited: the session moved into another checkout: compare that checkout's lock with its config, locally; on a difference, `sync` its project scope (below) |
 | `PostToolUse` (Claude Code only; matcher `Bash`, `"if": "Bash(cd *)"`) | awaited, after a Bash call with a `cd`: the same for the checkout of the cwd the call left, when the session's record names another cwd (below) |

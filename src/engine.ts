@@ -324,7 +324,7 @@ type Resolver = (backend: ResolvedBackend) => Promise<SourceLocation>;
 function runResolver(cacheRoot: string, timeoutMs?: number): Resolver {
   const runs = new Map<string, Promise<SourceLocation>>();
   return (backend) => {
-    const key = JSON.stringify([backend.kind, backend.address, backend.ref ?? null]);
+    const key = backendKey(backend);
     let run = runs.get(key);
     if (!run) {
       run = makeBackend(backend, cacheRoot, timeoutMs).resolve();
@@ -332,6 +332,11 @@ function runResolver(cacheRoot: string, timeoutMs?: number): Resolver {
     }
     return run;
   };
+}
+
+/** A backend's identity – kind, address, ref: the one remote (and cache) it names. */
+function backendKey(backend: ResolvedBackend): string {
+  return JSON.stringify([backend.kind, backend.address, backend.ref ?? null]);
 }
 
 /** The sources a scope resolves against (spec §3): the user config's alone for the user
@@ -1692,6 +1697,10 @@ export async function check(given: EngineContext, opts: CheckOptions = {}): Prom
   if (sel === "user" || sel === "all") scopes.push(["user", config.user]);
   if ((sel === "project" || sel === "all") && config.project) scopes.push(["project", config.project]);
   if (targets.projectUnresolved && scopes.some(([scope]) => scope === "project")) out.warnings.push(...targets.warnings);
+  // A remote is asked once per run (k212): a scope checking a backend another scope checked at
+  // the same version takes its answer, and a failure is the remote's, warned about once.
+  const answers = new Map<string, Promise<boolean>>();
+  const warned = new Set<string>();
 
   for (const [scope, scopeCfg] of scopes) {
     if (scope === "project" && targets.projectUnresolved) continue;
@@ -1736,8 +1745,10 @@ export async function check(given: EngineContext, opts: CheckOptions = {}): Prom
     for (const name of new Set([...scopeSources(scopeCfg), ...viaSources])) {
       const src = sources.get(name);
       if (!src) continue;
+      let remote: string | undefined;
       try {
         const backend = resolveBackend(src, ctx.home);
+        remote = backendKey(backend);
         if (!state.isTrusted(name, backend)) {
           // Named in every check, as a sync names it (spec §4.3); never fetched.
           (out.trustRequests ??= []).push({ scope, ...trustRequestOf(name, backend) });
@@ -1745,11 +1756,17 @@ export async function check(given: EngineContext, opts: CheckOptions = {}): Prom
         }
         if (opts.local) continue;
         const version = checkedVersion(read[name], backend, oldLock, name);
-        const changed = await makeBackend(backend, cacheRoot, ctx.timeoutMs).check(version);
+        const asked = JSON.stringify([remote, version ?? null]);
+        let answer = answers.get(asked);
+        if (!answer) answers.set(asked, (answer = makeBackend(backend, cacheRoot, ctx.timeoutMs).check(version)));
+        const changed = await answer;
         out.sources.push({ name, scope, changed });
         if (changed) out.changed = true;
       } catch (err) {
-        out.warnings.push(`source ${name}: ${(err as Error).message}`);
+        const warning = `source ${name}: ${(err as Error).message}`;
+        const once = JSON.stringify([remote ?? null, warning]);
+        if (!warned.has(once)) out.warnings.push(warning);
+        warned.add(once);
       }
     }
   }

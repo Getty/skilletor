@@ -792,3 +792,76 @@ test("k76: a var changed while a source cannot be read re-renders its items once
     e.tmp.cleanup();
   }
 });
+
+/** Runs `fn` with git tracing to a file; returns its result and the `git ls-remote` lines git logged. */
+async function lsRemotes<T>(dir: string, fn: () => Promise<T>): Promise<{ result: T; asked: string[] }> {
+  const trace = join(dir, "git-trace");
+  rmSync(trace, { force: true });
+  const saved = process.env.GIT_TRACE;
+  process.env.GIT_TRACE = trace;
+  try {
+    const result = await fn();
+    const lines = existsSync(trace) ? readFileSync(trace, "utf8").split("\n") : [];
+    return { result, asked: lines.filter((l) => l.includes("trace: built-in: git ls-remote")) };
+  } finally {
+    if (saved === undefined) delete process.env.GIT_TRACE;
+    else process.env.GIT_TRACE = saved;
+  }
+}
+
+// k212: a source's ls-remote failure belongs to the remote, not to the scope. Asserts: with the
+// user and the project installing from one user source, `check` asks its remote once – reached
+// or not – reports both scopes' answers, and an unreachable remote as one warning, which
+// SessionStart shows once.
+test("k212: a remote both scopes use is asked once per check; its failure is one warning", async () => {
+  const e = env();
+  try {
+    const repo = gitSource(e.tmp.dir, "g", { "skills/foo/SKILL.md": SKILL("foo"), "skills/bar/SKILL.md": SKILL("bar") });
+    e.writeCfg("user", { sources: { g: { git: repo.url } }, install: { skills: ["foo@g"] }, checkInterval: 0 });
+    e.writeCfg("project", { install: { skills: ["bar@g"] } });
+    await sync(e.ctx);
+    assert.equal(existsSync(join(e.projectDir, ".claude/skills/bar/SKILL.md")), true);
+
+    const online = await lsRemotes(e.tmp.dir, () => check(e.ctx));
+    assert.deepEqual(online.result.sources, [
+      { name: "g", scope: "user", changed: false }, { name: "g", scope: "project", changed: false },
+    ]);
+    assert.equal(online.asked.length, 1, online.asked.join("\n"));
+
+    renameSync(repo.bare, repo.bare + ".off");
+    const offline = await lsRemotes(e.tmp.dir, () => check(e.ctx));
+    assert.equal(offline.asked.length, 1, offline.asked.join("\n"));
+    assert.deepEqual([offline.result.changed, offline.result.sources], [false, []]);
+    assert.equal(offline.result.warnings.length, 1, offline.result.warnings.join("\n"));
+    assert.match(offline.result.warnings[0]!, /^source g: git ls-remote /);
+    const shown = (await e.session()).systemMessage ?? "";
+    assert.match(shown, /^skilletor: source g: git ls-remote /);
+    assert.equal(shown.split("source g: ").length, 2, shown); // once, not joined per scope
+  } finally {
+    e.tmp.cleanup();
+  }
+});
+
+// k212: one name, two remotes. Asserts: when the project's skilletor.local.json points the user's
+// source name at another address, `check` asks each remote and reports each failure.
+test("k212: one source name with another remote per scope: check asks and reports each", async () => {
+  const e = env();
+  try {
+    const mine = gitSource(e.tmp.dir, "mine", { "skills/foo/SKILL.md": SKILL("foo") });
+    const team = gitSource(e.tmp.dir, "team", { "skills/bar/SKILL.md": SKILL("bar") });
+    e.writeCfg("user", { sources: { g: { git: mine.url } }, install: { skills: ["foo@g"] }, checkInterval: 0 });
+    e.writeCfg("project", { install: { skills: ["bar@g"] } });
+    writeFileSync(join(e.projectDir, ".claude", "skilletor.local.json"), JSON.stringify({ sources: { g: { git: team.url } } }));
+    const synced = await sync(e.ctx);
+    assert.deepEqual(synced.scopes.flatMap((s) => s.warnings), []);
+    assert.equal(existsSync(join(e.projectDir, ".claude/skills/bar/SKILL.md")), true);
+
+    renameSync(mine.bare, mine.bare + ".off");
+    renameSync(team.bare, team.bare + ".off");
+    const { result, asked } = await lsRemotes(e.tmp.dir, () => check(e.ctx));
+    assert.equal(asked.length, 2, asked.join("\n"));
+    assert.deepEqual(result.warnings.map((w) => [w.includes(mine.url), w.includes(team.url)]), [[true, false], [false, true]]);
+  } finally {
+    e.tmp.cleanup();
+  }
+});
