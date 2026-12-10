@@ -1,6 +1,8 @@
 Revision history for skilletor and Skilletor, its Perl distribution
 
 {{$NEXT}}
+  - A stored hook report drops the reports of projects whose directory is
+    gone, as the last-check marks do.
   - skilletor check and the SessionStart check ask a source's remote once
     per run, even when the user and the project both use it: an
     unreachable source costs one timeout and shows one warning.

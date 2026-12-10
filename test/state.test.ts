@@ -107,12 +107,16 @@ test("isDue is true before any check and false right after", () => {
 test("pending report is taken once and separated per project", () => {
   const tmp = makeTmpDir();
   try {
-    const state = new State(tmp.dir);
-    state.putPendingReport("/proj/a", { msg: "a" });
-    state.putPendingReport("/proj/b", { msg: "b" });
-    assert.deepEqual(state.takePendingReport("/proj/a"), { msg: "a" });
-    assert.equal(state.takePendingReport("/proj/a"), undefined); // consumed
-    assert.deepEqual(state.takePendingReport("/proj/b"), { msg: "b" }); // untouched
+    const state = new State(join(tmp.dir, "state"));
+    const a = join(tmp.dir, "a");
+    const b = join(tmp.dir, "b");
+    mkdirSync(a);
+    mkdirSync(b); // live project dirs: a put drops the reports of gone ones (k257)
+    state.putPendingReport(a, { msg: "a" });
+    state.putPendingReport(b, { msg: "b" });
+    assert.deepEqual(state.takePendingReport(a), { msg: "a" });
+    assert.equal(state.takePendingReport(a), undefined); // consumed
+    assert.deepEqual(state.takePendingReport(b), { msg: "b" }); // untouched
   } finally {
     tmp.cleanup();
   }
@@ -148,15 +152,51 @@ test("pending reports ignore inherited properties and round-trip prototype-named
     const state = new State(tmp.dir);
     const absent = ["constructor", "toString"].map((key) => state.takePendingReport(key));
     const absentWroteFile = existsSync(join(tmp.dir, "pending-report.json"));
-    for (const key of ["__proto__", "constructor", "toString"]) state.putPendingReport(key, { key });
-    const stored = JSON.parse(readFileSync(join(tmp.dir, "pending-report.json"), "utf8")) as Record<string, unknown>;
-    const ownKeys = ["__proto__", "constructor", "toString"].map((key) => Object.hasOwn(stored, key));
-    const taken = ["__proto__", "constructor", "toString"].map((key) => state.takePendingReport(key));
+    // Each key is taken right after its put: a put drops relative keys other than its own (k257).
+    const ownKeys: boolean[] = [];
+    const taken = ["__proto__", "constructor", "toString"].map((key) => {
+      state.putPendingReport(key, { key });
+      const stored = JSON.parse(readFileSync(join(tmp.dir, "pending-report.json"), "utf8")) as Record<string, unknown>;
+      ownKeys.push(Object.hasOwn(stored, key) && Object.keys(stored).length === 1);
+      return state.takePendingReport(key);
+    });
     assert.deepEqual({ absent, absentWroteFile, ownKeys, taken }, {
       absent: [undefined, undefined], absentWroteFile: false, ownKeys: [true, true, true],
       taken: [{ key: "__proto__" }, { key: "constructor" }, { key: "toString" }],
     });
     assert.deepEqual(JSON.parse(readFileSync(join(tmp.dir, "pending-report.json"), "utf8")), {});
+  } finally {
+    tmp.cleanup();
+  }
+});
+
+// k257: pending-report.json is keyed by project dir like last-check.json, and a put prunes it by
+// the same rule as markChecked (k255): every other key that is no absolute path or whose directory
+// itself no longer exists goes; a project without `.claude` is live. The key put stays, gone or not.
+
+test("k257: putPendingReport drops the reports of gone project dirs and relative keys, keeps the live ones as they were", () => {
+  const tmp = makeTmpDir();
+  try {
+    const root = join(tmp.dir, "state");
+    const live = join(tmp.dir, "live");
+    const plain = join(tmp.dir, "plain"); // a project dir without .claude
+    const gone = join(tmp.dir, "gone");
+    const goneParent = join(tmp.dir, "gone-too", "proj");
+    const put = join(tmp.dir, "removed"); // put though gone: a background sync for a removed dir
+    mkdirSync(join(live, ".claude"), { recursive: true });
+    mkdirSync(plain);
+    mkdirSync(root);
+    const file = join(root, "pending-report.json");
+    const liveReport = { systemMessage: "skilletor: live", hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: "x" } };
+    const plainReport = { systemMessage: "skilletor: plain" };
+    writeFileSync(file, JSON.stringify({
+      [gone]: { systemMessage: "g" }, [live]: liveReport, proj: { systemMessage: "r" }, "": { systemMessage: "e" },
+      [plain]: plainReport, [goneParent]: { systemMessage: "p" },
+    }, null, 2) + "\n");
+
+    const report = { systemMessage: "skilletor: removed" };
+    new State(root).putPendingReport(put, report);
+    assert.equal(readFileSync(file, "utf8"), JSON.stringify({ [live]: liveReport, [plain]: plainReport, [put]: report }, null, 2) + "\n");
   } finally {
     tmp.cleanup();
   }

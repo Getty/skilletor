@@ -11234,6 +11234,7 @@ class State {
   putPendingReport(projectKey, report) {
     projectKey = projectStateKey(projectKey);
     const pending = this.readJson("pending-report.json");
+    dropGoneScopes(pending, projectKey, (dir) => dir);
     setOwn3(pending, projectKey, report);
     this.writeJson("pending-report.json", pending);
   }

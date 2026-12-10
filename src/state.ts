@@ -302,9 +302,13 @@ export class State {
 
   // ---- pending report -------------------------------------------------------
 
+  /** Store a project's report for its next prompt, dropping the reports of projects that are
+   *  gone (k257, as `markChecked`): a key that is no absolute path, or whose directory no longer
+   *  exists. The key put stays. */
   putPendingReport(projectKey: string, report: unknown): void {
     projectKey = projectStateKey(projectKey);
     const pending = this.readJson("pending-report.json");
+    dropGoneScopes(pending, projectKey, (dir) => dir);
     setOwn(pending, projectKey, report);
     this.writeJson("pending-report.json", pending);
   }
