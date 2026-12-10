@@ -1,0 +1,19 @@
+---
+class: standard
+completed: 2026-12-10T03:29:35Z
+created: 2026-12-01T07:40:35Z
+id: 295
+priority: low
+started: 2026-12-10T03:29:35Z
+status: done
+tags:
+- install
+- macos
+title: 'install.sh on macOS: say that git needs the Xcode Command Line Tools; run
+  it on a Mac once'
+updated: 2026-12-10T03:29:35Z
+---
+
+Found in k291. install.sh refuses only Windows and checks for git; on a fresh Mac /usr/bin/git is the Command Line Tools stub, and ~/.local/bin is usually not on PATH. The install tests ran green on the macOS CI leg; no Mac user has run the script. README names both since k292.
+
+Committed as de089ef.
