@@ -6,7 +6,9 @@
 // k93: `bun run test` itself drops those variables before any test file runs (test/setup.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve as resolvePath } from "node:path";
@@ -194,6 +196,81 @@ test("k278: the add probe takes a file: address for a tarball only when the file
   rmSync(`${base}.tar.gz`, { recursive: true });
   writeFileSync(`${base}.tar.gz`, "");
   assert.deepEqual(await probe(pathToFileURL(base).href), { tarball: true });
+});
+
+// The child the HTTP probe tests below ask. Out of process: the probe's `git ls-remote` runs
+// synchronously and would starve a server in this event loop until its timeout. git's
+// `info/refs` gets 404, so ls-remote falls through to the HEAD; `/__log` lists what came in.
+const PROBE_SERVER = `
+const seen = [];
+const mode = process.env.PROBE_MODE;
+const server = require("node:http").createServer((req, res) => {
+  if (req.url === "/__log") return res.end(JSON.stringify(seen));
+  seen.push(req.method + " " + req.url);
+  if (req.url.includes("/info/refs")) { res.statusCode = 404; return res.end(); }
+  if (mode === "silent") return; // never answers the tarball
+  res.statusCode = mode === "ok" ? 200 : 404;
+  res.end();
+});
+server.listen(0, "127.0.0.1", () => console.log(server.address().port));
+`;
+
+/** A probe server in a child (see PROBE_SERVER), killed after the test: its base URL and request log. */
+async function probeServer(t: { after: (fn: () => void) => void }, mode: "ok" | "missing" | "silent") {
+  const child = spawn(process.execPath, ["-e", PROBE_SERVER], {
+    env: { ...process.env, PROBE_MODE: mode },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  t.after(() => child.kill());
+  const port = await new Promise<string>((res, rej) => {
+    let out = "";
+    child.stdout!.setEncoding("utf8");
+    child.stdout!.on("data", (d: string) => {
+      out += d;
+      if (out.includes("\n")) res(out.trim());
+    });
+    child.on("exit", (code) => rej(new Error(`probe server exited ${code}`)));
+  });
+  const origin = `http://127.0.0.1:${port}`;
+  const log = async () => (await (await fetch(`${origin}/__log`)).json()) as string[];
+  return { base: `${origin}/pkg`, log };
+}
+
+// k218: the HTTP half of the tarball probe. Asserts: a 2xx on HEAD <base>.tar.gz is a tarball,
+// asked with HEAD (not GET) after git's info/refs failed.
+test("k218: the add probe takes an http address for a tarball when HEAD <base>.tar.gz answers 2xx", async (t) => {
+  const srv = await probeServer(t, "ok");
+  assert.deepEqual(await makeProbe(5_000)(srv.base), { tarball: true });
+  const seen = await srv.log();
+  assert.ok(seen.some((r) => r.startsWith("GET /pkg/info/refs")), `git did not ask first: ${seen}`);
+  assert.deepEqual(seen.filter((r) => r.includes(".tar.gz")), ["HEAD /pkg.tar.gz"]);
+});
+
+// Asserts: a 404 on HEAD <base>.tar.gz is no tarball.
+test("k218: the add probe finds nothing at an http address whose .tar.gz answers 404", async (t) => {
+  const srv = await probeServer(t, "missing");
+  assert.deepEqual(await makeProbe(5_000)(srv.base), {});
+  assert.deepEqual((await srv.log()).filter((r) => r.includes(".tar.gz")), ["HEAD /pkg.tar.gz"]);
+});
+
+// Asserts: an address whose port refuses the connection is neither git nor a tarball, no throw.
+test("k218: the add probe finds nothing at an http address that refuses the connection", async () => {
+  const server = createServer();
+  await new Promise<void>((res) => server.listen(0, "127.0.0.1", res));
+  const port = (server.address() as AddressInfo).port;
+  await new Promise<void>((res) => server.close(() => res()));
+  assert.deepEqual(await makeProbe(5_000)(`http://127.0.0.1:${port}/pkg`), {});
+});
+
+// Asserts: a server that never answers the HEAD is no tarball, and the probe gives up at its
+// timeout (200 ms here) instead of waiting for the server.
+test("k218: the add probe gives up on an http address that never answers the HEAD", async (t) => {
+  const srv = await probeServer(t, "silent");
+  const started = Date.now();
+  assert.deepEqual(await makeProbe(200)(srv.base), {});
+  const took = Date.now() - started;
+  assert.ok(took < 3_000, `the probe took ${took} ms`);
+  assert.deepEqual((await srv.log()).filter((r) => r.includes(".tar.gz")), ["HEAD /pkg.tar.gz"]);
 });
 
 /** A project repository tracking `tracked.txt`, with a subdirectory `sub`; the victim tracks `file.txt`. */
