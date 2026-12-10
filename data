@@ -1,0 +1,19 @@
+---
+class: standard
+completed: 2026-12-10T04:09:22Z
+created: 2026-11-14T01:16:30Z
+id: 212
+priority: low
+started: 2026-12-10T04:09:22Z
+status: done
+tags:
+- ts
+- check
+- question
+title: 'TS: check --json repeats a source''s ls-remote failure once per scope'
+updated: 2026-12-10T04:09:22Z
+---
+
+From k187 (t/54 differential, both CLIs agree, so not a parity finding). When a source used by both the user and the project scope cannot be reached, `skilletor check --json` lists its ls-remote failure once per scope that uses it, with the same text and no scope named. Decide: report it once (k165 dedups warnings in sync by text), or name the scope in each. Then change the reference and the Perl port together, with a case.
+
+Done in 18429f6. Decision (main agent's, not the maintainer's): a source's failure belongs to the remote, so it is reported once. check keeps each answer for one run, keyed by backend identity (kind, address, ref) plus the locked version; a different remote under the same name is still asked separately. Remaining gap: two scopes holding different versions of one unreachable remote still cost two asks, but give one warning. Tests: test/check.test.ts (k212 x2, ls-remote counted via GIT_TRACE). Gate green (1470/20/0). The Perl step of the card is moot (engine removed in f533d95).
