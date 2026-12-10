@@ -1,0 +1,30 @@
+---
+claimed_at: 2026-12-10T16:09:32Z
+claimed_by: skilletor
+class: standard
+completed: 2026-12-10T16:09:32Z
+created: 2026-12-10T15:40:33Z
+id: 305
+priority: high
+started: 2026-12-10T15:41:41Z
+status: done
+tags:
+- hygiene
+- test
+title: Neutralize host names and personal paths in tests and cards
+updated: 2026-12-10T16:10:27Z
+---
+
+Brief 2026-12-10 (host names and release), part 1. Public repo: no host names, users, IPs or personal paths in code, tests, docs, cards or commits.
+
+Found: test/render.test.ts uses the maintainer home path as a fixture value; 21 test contexts in 19 files set the user name to the maintainer login. Replace with /home/user and user "user", keep every assertion as sharp as before. Board: 24 done cards name a host or a home path in their body; the main agent rewrites those texts (history of refs/karr stays).
+
+Done: git grep for the brief patterns 0 hits, full suite and checks green, dist/ unchanged (tests only).
+
+2026-12-10 15:42 Replaced 21 fixture lines in 19 test files (user name -> user, render.test.ts home -> /home/user). No test asserts on the rendered user name or home; no collision with a scope literal. Running targeted tests and full suite.
+
+Done, tests only: 21 fixture lines in 19 test files now set the user name to "user"; render.test.ts also sets home to /home/user. No assertion depended on the old value (the only user.name template, in engine.test.ts, is compared with its own earlier render), so no expectation changed and no scope-literal collision came up. git grep for the brief patterns: 0 hits. Pinned Bun 1.4.5: targeted 19 files 506 pass 0 fail; typecheck exit 0; bun run test 1473 pass, 20 skip, 0 fail (Windows-only, hermes-real and getty-bun-testing kit skips); check-dist up to date, dist/ untouched. Not committed.
+
+2026-12-10 16:09 Committed as e4d921a; test-only, no Changes entry.
+
+2026-12-10 16:10 Commit message reworded; the commit is now d00bd84 (replaces e4d921a, tree identical).
