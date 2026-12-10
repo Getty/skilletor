@@ -1,0 +1,18 @@
+---
+class: standard
+completed: 2026-12-10T03:29:59Z
+created: 2026-12-10T03:27:21Z
+id: 301
+priority: low
+started: 2026-12-10T03:29:59Z
+status: done
+tags:
+- skills
+- drift
+title: skill-assessment rubric E4 tells to fix allowed-tools in agent files
+updated: 2026-12-10T03:29:59Z
+---
+
+Found 2026-12-10 during the Perl cleanup: .claude/skills/skill-assessment/references/rubric.md criterion E4 (section E, agents) said "fix `allowed-tools`". Agent files need `tools:`; Claude Code ignores unknown agent fields silently, so a misnamed key hands an auditor every tool. Fix: E4 says `tools:` and why.
+
+Committed as 99235b2.
