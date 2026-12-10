@@ -157,7 +157,7 @@ class Ensure:
             self.ok = got is not None and got[0] == 0
             if not self.ok:
                 said = got[1].decode("utf-8", "replace").strip() if got else "no answer in %s s" % limit
-                logger.warning("skilletor: %s ensure failed: %s", argv[-1], said)
+                logger.warning("skilletor: ensure failed: %s", said)
         except Exception as exc:  # noqa: BLE001 — a failed ensure only skips hooks
             logger.warning("skilletor: ensure failed: %s", exc)
         finally:

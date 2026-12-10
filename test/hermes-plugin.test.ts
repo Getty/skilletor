@@ -74,9 +74,10 @@ function drive(job: Job) {
     input: JSON.stringify({ plugin: PLUGIN, ...job }), encoding: "utf8", env: { PATH: process.env.PATH ?? "" },
   });
   assert.equal(r.status, 0, r.stderr);
-  return JSON.parse(r.stdout) as {
+  return { ...JSON.parse(r.stdout), stderr: r.stderr } as {
     hooks: Record<string, boolean[]>; cli: unknown; hooks_without_cli: string[]; limits: number[];
     results: { ret?: unknown; raised?: string; took: number }[]; sessions: number; kept: number;
+    stderr: string;
   };
 }
 
@@ -438,6 +439,24 @@ test("a failed ensure skips the hooks; the next session start tries it again", {
     });
     assert.deepEqual(out.results.map((r) => r.ret), [null, null, null, null, null, null, { context: "hook session-start hermes" }]);
     assert.deepEqual(c.log(), ["ensure", "ensure", `${RUN} session-start hermes`]);
+  } finally {
+    f.cleanup();
+  }
+});
+
+// k288: the plugin logs a failed ensure with what the starter said. Asserts: the warning on
+// stderr reads `skilletor: ensure failed: <the starter's getty-bun: line>`, not the starter
+// command doubled as "ensure ensure failed".
+test("a failed ensure is logged once, with the starter's getty-bun: line", { skip }, () => {
+  const f = fixture();
+  try {
+    const c = starterCheckout(f);
+    writeFileSync(c.file("ensure.exit"), "1");
+    const out = drive({ mode: "adapter", plugin: c.plugin, environ: c.environ, cwd: f.cwd, steps: [START(), TURN()] });
+    assert.deepEqual(out.results.map((r) => r.ret), [null, null]);
+    assert.ok(out.stderr.includes("skilletor: ensure failed: getty-bun: a test failure"), out.stderr);
+    assert.ok(!out.stderr.includes("ensure ensure"), out.stderr);
+    assert.equal(out.stderr.split("ensure failed").length - 1, 1, out.stderr);
   } finally {
     f.cleanup();
   }
