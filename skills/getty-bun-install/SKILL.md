@@ -30,7 +30,7 @@ In the plugin's `.claude/skilletor.json` (project scope):
   "sources": {
     "agent-bun-runtime": {
       "git": "https://github.com/Getty/agent-bun-runtime",
-      "ref": "v0.3.0",
+      "ref": "v0.3.3",
       "path": "skills"
     }
   },
@@ -55,8 +55,8 @@ In the plugin's `.claude/skilletor.json` (project scope):
   and every platform is served. Any other value fails the render with
   `Unable to call vars_bun_platforms_must_be_a_list_of_unique_linux_darwin_windows`.
 
-**Into the plugin** (skilletor card `k286`, in skilletor from its pre-release
-1.0.0-rc.1): instead of the string, name the install as
+**Into the plugin** (skilletor card `k286`, released in skilletor
+0.11.0): instead of the string, name the install as
 
 ```json
 "install": { "skills": [ { "skill": "getty-bun-install@agent-bun-runtime", "into": "plugin" } ] }
@@ -70,7 +70,7 @@ so `sync` updates it and `check` reports drift, and on a fresh checkout files eq
 render are adopted. Project scope only, skills only; a project without
 `.claude-plugin/plugin.json` is a config error. The skill then also ships to the plugin's
 users as one of its skills. Section 2 copies from `skills/getty-bun-install/bootstrap/`
-instead, and section 4 compares against that path. (Documented by skilletor, README,
+instead, and section 4 compares against that path. (Documented by skilletor, `docs/usage.md`,
 "Shipping a rendered skill in your plugin", and `skills/skilletor/references/sync.md`;
 skilletor ships its own `skills/getty-bun-install/` that way. Not executed by
 agent-bun-runtime.)
@@ -151,11 +151,11 @@ exit codes 2 and 7 (agent-bun-runtime `bootstrap/test/polyglot.test.ts`); in CI 
 on linux-x64 and linux-arm64 the same test under `sh` (dash), dash, bash, BusyBox sh and zsh,
 with `--name`, `--name=value` and `--name=a:b` among the arguments and the dash re-run
 guard (a `bash` on `PATH` that is dash ends with one line, exit 1). On Windows the
-same test ran in CI 46031834399 with PowerShell 5.1, PowerShell 7 and Git Bash as the hook
+same test ran in CI 46031834399 and 46035250753 with PowerShell 5.1, PowerShell 7 and Git Bash as the hook
 shell: stdin, stdout and exit codes passed in all three, the `-` arguments in Git Bash (and,
 in CI 46055182446, `--name`, `--name=value` and `--name=a:b` from all three); under
-both PowerShells `'--%'` was lost and `'-Command x'` split (above); CI 46035250753 repeated
-that and showed a `-` followed by another argument failing with exit 1 from all three hook
+both PowerShells `'--%'` was lost and `'-Command x'` split (above); CI 46035250753 also
+showed a `-` followed by another argument failing with exit 1 from all three hook
 shells (the batch part starts Windows PowerShell 5.1). On macOS (`macos-15` and
 `macos-15-intel`, CI 46035250753) the line passed under the system `/bin/sh`, `/bin/bash` 3.2
 and zsh; dash there fails with one `getty-bun: ` line, since macOS has no `/proc` for the
@@ -248,7 +248,7 @@ and the install beside it, a `SessionStart` hook `ensure` with timeout 600:
 - The entry answers `initialize` before anything that can fail, and keeps the lifetime,
   signal and exit rules of [contract.md](../getty-bun-integration/references/contract.md),
   "Long-lived stdio server".
-- Not on Windows in 0.3.0: `getty-bun.ps1 run-mcp` fails with one line, exit 1 (`k13`).
+- Not on Windows in 0.3.3: `getty-bun.ps1 run-mcp` fails with one line, exit 1 (`k13`).
 
 `run-mcp` is executed in agent-bun-runtime CI 46055182446 (`bootstrap/test/run-mcp.test.ts`:
 the Linux and macOS legs; on Windows the `k13` failure through `-File` and the Git Bash

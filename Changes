@@ -1,6 +1,13 @@
 Revision history for skilletor and Skilletor, its Perl distribution
 
 {{$NEXT}}
+  - The getty-bun starters and the hook SDK come from agent-bun-runtime
+    0.3.3: without unzip, bsdtar or python3 the first start fetches Info-ZIP
+    unzip from the distribution's package (Debian, Ubuntu, Fedora, RHEL), a
+    Bun download stopped at the install's time limit resumes at the next
+    start, and on Windows Bun ends with the PowerShell that started it. The
+    bundled skill's runtime reference names the new failure lines (time
+    limit, unzip from the distribution's package, Constrained Language Mode).
   - A lone UTF-16 surrogate in a config value shows as \ud800 in hook and
     report lines, and Codex keeps the hook's answer, rules included.
   - A stored hook report drops the reports of projects whose directory is

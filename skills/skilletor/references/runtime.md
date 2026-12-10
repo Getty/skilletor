@@ -73,6 +73,10 @@ no `getty-bun.ps1` beside the `.sh` or no PowerShell, or an unsupported target (
 - **`download of … failed (<curl|wget> exit N)`** — offline, proxy, GitHub blocked (curl
   exit 6: host not resolved, typical behind a proxy that is not set). See "Proxy, mirror,
   air-gapped" below.
+- **`download of … not started: only N s left of the install's time limit (lock wait + 270 s)`**,
+  **`download of … stopped after N s at the install's time limit …`** — `getty-bun.sh` ends
+  every install by its start plus `GETTY_BUN_LOCK_WAIT` plus 270 s, inside the hook timeout.
+  Slow line: `ensure` again until `status` says `ready`; each start resumes the download.
 - **`timed out after N s waiting for the install lock`** — another install of the same slot,
   usually right after a plugin install or update: wait and retry. Never delete the lock.
 - **`checksum mismatch`, `version mismatch`** — a proxy or mirror serves another file. Fix
@@ -80,13 +84,20 @@ no `getty-bun.ps1` beside the `.sh` or no PowerShell, or an unsupported target (
 - **`<tool> not found on PATH`** — installing needs `curl` or `wget`, `sha256sum` or
   `shasum`, `mktemp` and `flock` (macOS: `perl` in place of `flock`); running a ready slot
   needs none.
-- **`no Info-ZIP unzip, bsdtar or python3 found on PATH (BusyBox unzip is not used); one is
-  needed to install Bun into …`** — nothing was downloaded. Install one of them
-  (`sudo apt-get install unzip` on Debian and Ubuntu), then `ensure`. BusyBox's `unzip` and
-  a `python3` that cannot import `zipfile` (Debian's `python3-minimal`) do not count.
+- **`no Info-ZIP unzip, bsdtar or python3 found on PATH (BusyBox unzip is not used)…; one is
+  needed to install Bun into …; install with: …`** — on Debian and Ubuntu, and not as root on
+  Fedora and the RHEL family (`dnf download` needs `dnf-plugins-core`), the starter first
+  tried Info-ZIP `unzip` from the distribution's package (signature-checked, no root); the
+  `…` says why that failed — `… was not fetched: only N s left …`: `ensure` again. Run the
+  command after `install with:` (missing where the distribution is unknown: install one of
+  the three), then `ensure`. BusyBox's `unzip` and a `python3` that cannot import `zipfile`
+  (Debian's `python3-minimal`) do not count. `neither curl nor wget found on PATH …` ends
+  with such a command too.
 - **Windows, PowerShell refuses the script** — the hook line already passes
   `-ExecutionPolicy Bypass`; a policy set by Group Policy overrides it, and AppLocker, WDAC
-  or antivirus can block it too. Report the error text; change no policy or security
+  or antivirus can block it too. `getty-bun: PowerShell runs … in <mode> mode; the starter
+  needs FullLanguage …` (inside PowerShell's error block): AppLocker or WDAC script
+  enforcement runs it constrained. Report the error text; change no policy or security
   setting.
 - **Works by hand, not in the host** — compare `GETTY_HOME` and `HOME` (Windows:
   `%USERPROFILE%`) of your shell and the host. Codex hides a failed start hook's stderr:

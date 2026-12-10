@@ -1417,7 +1417,7 @@ test/
 Boundaries: `sources/*` knows nothing about templating, `render` nothing about the
 target filesystem, `apply` nothing about sources. TypeScript; `dist/` bundles Nunjucks and
 the hook SDK `@getty/agent-bun-runtime` (k280), and needs no package at run time. The runtime is Bun, the version pinned in `package.json`
-(`gettyBun`, `contractVersion` 1 of agent-bun-runtime, starters and SDK v0.3.0), installed per user by the getty-bun
+(`gettyBun`, `contractVersion` 1 of agent-bun-runtime, starters and SDK v0.3.3), installed per user by the getty-bun
 starter on first use; user requirements: `git` and a POSIX `sh` (Windows: PowerShell, or Git Bash for
 Claude Code's hooks). Its own repo
 `Getty/skilletor`, an entry in the marketplace `getty`

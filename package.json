@@ -20,7 +20,7 @@
     "test": "bun test --preload ./test/setup.ts --parallel --timeout=60000 ./test/"
   },
   "devDependencies": {
-    "@getty/agent-bun-runtime": "0.3.0",
+    "@getty/agent-bun-runtime": "0.3.3",
     "@types/node": "^26.6.2",
     "@types/nunjucks": "^3.2.6",
     "nunjucks": "^3.2.4",

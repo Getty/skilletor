@@ -57,7 +57,7 @@ What is released, what is switched on, and what is tested where:
   `main` ([The plugin under Hermes](hermes.md#the-plugin-under-hermes)).
 - **Runtime: Bun through getty-bun.** skilletor runs on the Bun version pinned in
   `package.json` (`gettyBun.bunVersion`, 1.4.5), started by the getty-bun starters in
-  `bootstrap/` from [agent-bun-runtime](https://github.com/Getty/agent-bun-runtime) v0.3.0
+  `bootstrap/` from [agent-bun-runtime](https://github.com/Getty/agent-bun-runtime) v0.3.3
   ([The runtime](how-it-works.md#the-runtime)).
 - **Run where.** On Linux skilletor has run under all three hosts: Claude Code installed
   from the marketplace on a fresh Debian, Codex with its hooks trusted, and a real Hermes
@@ -86,9 +86,11 @@ What is released, what is switched on, and what is tested where:
   `python3` that can import `zipfile`: Debian's `python3-minimal` alone does not count,
   nor does BusyBox's `unzip`); it also needs `sha256sum`, `flock` and `mktemp`, which a
   usual distribution has. A Debian or Ubuntu desktop has `python3`; on a minimal system
-  without any of the three, the first start ends with one `getty-bun:` line naming them,
-  before it downloads anything — install one (`sudo apt-get install unzip`) and start
-  again. Where `/bin/sh` is dash (Debian, Ubuntu), Claude Code's hooks also need `bash`, `xargs` and `/proc`;
+  without any of the three, the starter fetches Info-ZIP `unzip` from the distribution's
+  own package for the install, signature-checked and without root (Debian and Ubuntu; on
+  Fedora and the RHEL family for a user other than root, with `dnf-plugins-core`). Where
+  that does not work, the first start ends with one `getty-bun:` line that names the
+  three and ends with the distribution's install command — run it and start again. Where `/bin/sh` is dash (Debian, Ubuntu), Claude Code's hooks also need `bash`, `xargs` and `/proc`;
   without them each hook ends with one `getty-bun:` line and exit 1.
 - macOS 13 or later, Intel and Apple silicon: the first start uses `curl`, `perl` (for its
   lock) and `shasum`, all part of macOS; `git` comes with the Xcode Command Line Tools.
