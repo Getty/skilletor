@@ -4,20 +4,19 @@ skilletor is released as a plugin for Claude Code, Codex and Hermes Agent, strai
 repository. The entries of Getty's marketplace (`https://github.com/Getty/marketplace.git`,
 name `getty`) pin each plugin to its release tag with `ref`, so Claude Code and Codex users
 get a release only once the marketplace names its tag; Hermes users install from `main`.
-Since the switch to Bun (hub task `agent-developer k5`) there is no CPAN dist, no `dzil` and
-no binary any more. Everything outward-facing — merge, push to `main`, tag, GitHub release,
-marketplace — is Getty's to run. Steps 1 to 3 are local and can run anytime.
-
-Releases are stamped by hand: `Changes` turns its `{{$NEXT}}` line into the version line,
-and the tag is `vX.Y.Z`.
+A release is a tag `vX.Y.Z` on `main` plus the `ref` of the marketplace entries moved to it.
+Everything outward-facing — push to `main`, tag, marketplace, a GitHub release — is Getty's
+to run. Steps 1 to 3 are local and can run anytime.
 
 ## Per release
 
 1. **Version** — set `package.json`, `.codex-plugin/plugin.json` and
    `hermes/skilletor/plugin.yaml` to the version (`x.y.z`), and run `bun run build` (the CLI's
    version comes from `package.json` at build time). `.claude-plugin/plugin.json` carries no
-   `version`: Claude Code takes it from the commit. Stamp `Changes`: `{{$NEXT}}` becomes
-   `x.y.z  <date>`.
+   `version`: Claude Code takes it from the commit. Stamp `Changes`: the entries under
+   `{{$NEXT}}` move under a new line `x.y.z    YYYY-MM-DD HH:MM:SSZ` (UTC), and a fresh
+   `{{$NEXT}}` stays above it. Set the **Released** bullet of [Status](install.md#status) in
+   `docs/install.md` to the new version and tag.
 2. **Verify** — on the pinned Bun (`gettyBun.bunVersion`):
    `bun install --frozen-lockfile && bun run typecheck && bun run test && bun run build && bun run check-dist`,
    and `bun run check-starters` in a fresh clone (it writes the project's `.claude/`) or from
@@ -25,20 +24,21 @@ and the tag is `vX.Y.Z`.
    `HOME=$(mktemp -d) GETTY_HOME=$(mktemp -d) bin/skilletor --version` prints the version
    through the starter (the first run downloads Bun). When the Hermes plugin changed, also run
    the install case against real Hermes:
-   `SKILLETOR_HERMES_INSTALL=1 bun test --preload ./test/setup.ts ./test/hermes-real.test.ts`
+   `SKILLETOR_HERMES_INSTALL=1 bun test --preload ./test/setup.ts --timeout=600000 ./test/hermes-real.test.ts`
    (network; Hermes downloads its plugin runtime, about 100 s).
 3. **Audit** — run the `skilletor-release-manager` agent: versions, `dist/`, the Bun pin
    (`gettyBun.bunVersion` = `vars.bun_version` in `.claude/skilletor.json`, starters equal to
    the render), CLI reference in `docs/reference.md` and the bundled skill, marketplace entries, release
    notes.
-4. **Merge, tag, release** (Getty) — merge to `main`, tag, push `main` and the tag, create the
-   GitHub release with that version's `Changes` entries as its notes.
+4. **Tag** (Getty) — on `main`, an annotated tag `vX.Y.Z` ("Release X.Y.Z"); push `main` and
+   the tag. A GitHub release with that version's `Changes` entries as its notes is optional:
+   nothing installs from it.
 5. **Marketplace** (Getty) — in the marketplace repository, set `ref` of both skilletor
    entries to the new tag (`vX.Y.Z`), along with any description that changed or a new harness
    listing, then `python3 scripts/check-manifests.py`. Until then Claude Code and Codex keep
    installing the previous release.
 
-A release that changes the hook lines (as the switch to Bun does) makes Codex ask every user to
+A release that changes the hook lines makes Codex ask every user to
 trust the hooks again in `/hooks`; the release notes say so. A Bun bump is a release of its
 own: `vars.bun_version` and `gettyBun.bunVersion`, sync, copy the starters to `bootstrap/`,
 rebuild `dist/`, one commit.
