@@ -1,0 +1,18 @@
+---
+class: standard
+completed: 2026-12-10T03:30:21Z
+created: 2026-12-07T23:58:44Z
+id: 300
+priority: low
+started: 2026-12-10T03:30:21Z
+status: done
+tags:
+- docs
+- release
+title: 'docs/release.md: the real-Hermes command needs --timeout'
+updated: 2026-12-10T03:30:21Z
+---
+
+docs/release.md step 2 runs `SKILLETOR_HERMES_INSTALL=1 bun test --preload ./test/setup.ts ./test/hermes-real.test.ts` without `--timeout`. Bun then uses its 5000 ms default, and 10 of the 12 cases time out (found while stamping 0.11.1, 2026-12-08). `bun run test` passes `--timeout=60000`; the install case alone takes about 100 s, so the command needs e.g. `--timeout=600000`.
+
+Committed as 346ace3.
