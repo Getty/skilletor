@@ -1,6 +1,8 @@
 Revision history for skilletor and Skilletor, its Perl distribution
 
 {{$NEXT}}
+
+0.11.2    2026-12-10 16:11:18Z
   - The getty-bun starters and the hook SDK come from agent-bun-runtime
     0.3.3: without unzip, bsdtar or python3 the first start fetches Info-ZIP
     unzip from the distribution's package (Debian, Ubuntu, Fedora, RHEL), a
