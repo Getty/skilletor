@@ -1,0 +1,18 @@
+---
+class: standard
+completed: 2026-12-10T03:29:23Z
+created: 2026-11-27T15:03:05Z
+id: 288
+priority: low
+started: 2026-12-10T03:29:23Z
+status: done
+tags:
+- hermes
+- getty-bun
+title: Hermes adapter logs 'ensure ensure failed
+updated: 2026-12-10T03:29:23Z
+---
+
+hermes/skilletor/__init__.py around line 160 builds the failure log from argv[-1], which is 'ensure', so the line reads 'skilletor: ensure ensure failed: ...'. Found by the skill author on branch getty-bun (hub task agent-developer k5); docs match either way. Fix the wording and pin it in test/hermes-plugin.test.ts.
+
+Committed as 27389df.
