@@ -4,9 +4,7 @@ The engine is TypeScript in `src/`, run on Bun. Its bundle, `dist/skilletor.js`,
 so a checkout runs without `bun install`, and every change to `src/` ships with a rebuilt
 bundle (CI rebuilds it with the pinned Bun and compares the bytes). The design spec is
 [docs/superpowers/specs/2026-09-22-skilletor-design.md](superpowers/specs/2026-09-22-skilletor-design.md);
-the release steps are in [docs/release.md](release.md). The Perl port that once lived at
-the root (CPAN `Skilletor`, last release 0.009000, a set of stubs) is gone from the tree and
-stays in the history.
+the release steps are in [docs/release.md](release.md).
 
 Build and test, with the Bun version in `package.json` (`gettyBun.bunVersion`):
 

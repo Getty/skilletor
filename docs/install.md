@@ -1,8 +1,8 @@
 # Installing skilletor
 
 The lines to type are in the [README](../README.md#install). This page has the rest: what
-`install.sh` does and which options it takes, Windows, the retired Perl distribution, what
-is released and tested where, and what a machine needs.
+`install.sh` does and which options it takes, Windows, what is released and tested where,
+and what a machine needs.
 
 ## From the command line
 
@@ -19,7 +19,7 @@ to update either one.
 
 The installer needs neither Node.js nor Bun nor a JSON tool: `sh`, `awk` and `git`. The
 `skilletor --version` it ends with runs the getty-bun starter, which installs the pinned Bun
-under `~/.getty` (`$GETTY_HOME`) on its first run ([Which engine runs](how-it-works.md#which-engine-runs)).
+under `~/.getty` (`$GETTY_HOME`) on its first run ([The runtime](how-it-works.md#the-runtime)).
 A `skilletor` script written by an older installer ran Node: run the installer again after an
 update.
 
@@ -36,12 +36,6 @@ warns when the directory is not on your `PATH`, and replaces no `skilletor` ther
 not write itself (a symlink excepted). Installing the plugin yourself (`claude plugin install …`
 in a dotfiles script, say)? Run the script afterwards for the command; it finds the plugin
 installed and only updates it.
-
-## With Perl
-
-The CPAN distribution `Skilletor` is retired. Its last release, 0.009000, ships
-its modules as empty stubs, and its `skilletor` command only says where to go instead. Remove it
-with `cpanm --uninstall Skilletor` and install skilletor one of the ways the [README](../README.md#install) shows.
 
 ## Windows
 
@@ -63,9 +57,8 @@ What is released, what is switched on, and what is tested where:
   `main` ([The plugin under Hermes](hermes.md#the-plugin-under-hermes)).
 - **Runtime: Bun through getty-bun.** skilletor runs on the Bun version pinned in
   `package.json` (`gettyBun.bunVersion`, 1.4.5), started by the getty-bun starters in
-  `bootstrap/` from [agent-bun-runtime](https://github.com/Getty/agent-bun-runtime) v0.3.0.
-  Node.js, the Perl port and the planned release binaries are gone
-  ([Which engine runs](how-it-works.md#which-engine-runs)).
+  `bootstrap/` from [agent-bun-runtime](https://github.com/Getty/agent-bun-runtime) v0.3.0
+  ([The runtime](how-it-works.md#the-runtime)).
 - **Run where.** On Linux skilletor has run under all three hosts: Claude Code installed
   from the marketplace on a fresh Debian, Codex with its hooks trusted, and a real Hermes
   Agent. On Windows x64 and macOS, Claude Code sessions with the plugin installed from the

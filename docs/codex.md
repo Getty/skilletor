@@ -224,7 +224,7 @@ is on disk at once but listed by Codex only from the next session.
 - **Codex does not add a plugin's `bin/` to `PATH`.** A separately installed `skilletor`
   can still be available there; use that CLI when present. Otherwise the bundled skill locates the current plugin's launcher
   by absolute path: `$CODEX_HOME/plugins/cache/<marketplace>/skilletor/<version>/bin/skilletor`
-  (it runs the getty-bun starter beside it, [Which engine runs](how-it-works.md#which-engine-runs)). In your own shell,
+  (it runs the getty-bun starter beside it, [The runtime](how-it-works.md#the-runtime)). In your own shell,
   [`install.sh`](install.md#from-the-command-line) puts a `skilletor` on `PATH`;
   or put that file or a clone of this repository there yourself, by a symlink
   (`ln -s ~/src/skilletor/bin/skilletor ~/.local/bin/skilletor`) or an alias

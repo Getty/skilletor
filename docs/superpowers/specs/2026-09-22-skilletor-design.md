@@ -989,8 +989,7 @@ child forked under it; a run still waiting gives nothing up (the token check). N
 where a process is ended without a signal it can catch. A stop no process can catch –
 `SIGKILL`, a crash, a power loss – leaves the lock, and the rule above is the contract: the next
 run breaks it as soon as its record names this host and a pid that is gone and missed two
-refreshes (20 s after the holder's last refresh; the Perl port's heartbeat child never
-refreshes after its holder died), else once it is 5 minutes old. A run that comes earlier
+refreshes (20 s after the holder's last refresh), else once it is 5 minutes old. A run that comes earlier
 waits its 5 s and fails as against a live holder, and a `SessionStart` that did leaves the
 project due (§8).
 
@@ -1420,8 +1419,7 @@ target filesystem, `apply` nothing about sources. TypeScript; `dist/` bundles Nu
 the hook SDK `@getty/agent-bun-runtime` (k280), and needs no package at run time. The runtime is Bun, the version pinned in `package.json`
 (`gettyBun`, `contractVersion` 1 of agent-bun-runtime, starters and SDK v0.3.0), installed per user by the getty-bun
 starter on first use; user requirements: `git` and a POSIX `sh` (Windows: PowerShell, or Git Bash for
-Claude Code's hooks). Node, the Perl port (CPAN `Skilletor`, retired at
-0.009000) and the release binaries are gone (hub task agent-developer k5). Its own repo
+Claude Code's hooks). Its own repo
 `Getty/skilletor`, an entry in the marketplace `getty`
 (`https://github.com/Getty/marketplace.git`); develop locally with
 `claude --plugin-dir .`.
@@ -1581,7 +1579,7 @@ which harness invokes the CLI or hook (k229, 2026-11-15):
    that removes existing files; user-scope work may continue.
 
 The inference is read-only, never follows arbitrary symlink trees or executes project files,
-and is the same in TypeScript and Perl. Repeated syncs and alternating harness hooks must
+and is deterministic. Repeated syncs and alternating harness hooks must
 not change targets merely because skilletor wrote or removed its own artifacts. A definite
 selection reconciles only owned outputs (§14.3); unknown lock prefixes and foreign files
 remain untouched. Details and rationale:

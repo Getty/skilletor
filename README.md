@@ -77,8 +77,7 @@ skilletor add Getty && skilletor install getty-perl-moo@getty
 ```
 
 Outside a Claude Code session the plugin's `bin/` is not on `PATH`; `install.sh` gives you a
-`skilletor` command that is. What it does, its options, Windows and the retired Perl
-distribution: [Installing skilletor](docs/install.md).
+`skilletor` command that is. What it does, its options and Windows: [Installing skilletor](docs/install.md).
 
 ## First run
 
@@ -162,7 +161,7 @@ skilletor source remove getty
   [Security & trust](docs/security.md)).
 - **One `getty-bun:` line and exit 1.** Offline before the first Bun is installed, or a tool
   the starter needs is missing ([Requirements](docs/install.md#requirements)). Repairing the
-  runtime: [Which engine runs](docs/how-it-works.md#which-engine-runs).
+  runtime: [The runtime](docs/how-it-works.md#the-runtime).
 - **A conflict.** `skilletor sync --force` overwrites and adopts unmanaged files reported as
   conflicts ([Git & your own skills](docs/usage.md#git--your-own-skills)).
 - **`timed out acquiring sync lock`.** Another skilletor run holds the lock; run the command
@@ -170,14 +169,14 @@ skilletor source remove getty
 
 ## More
 
-- [Installing skilletor](docs/install.md) — what `install.sh` does and takes, Windows, the
-  retired Perl distribution, what is released and tested where, requirements
+- [Installing skilletor](docs/install.md) — what `install.sh` does and takes, Windows, what is
+  released and tested where, requirements
 - [Everyday use](docs/usage.md) — more sources, many items at once, projects, authoring
   mode, git and your own skills, sharing a project, coming from manage-skills
 - [Configuration](docs/configuration.md) — sources, `skilletor.json`, wildcards, bundles,
   the in-session check, templates and vars
 - [Codex](docs/codex.md) and [Hermes Agent](docs/hermes.md) — what each harness gets, and where
-- [How it works](docs/how-it-works.md) — the pipeline, the hooks, which engine runs
+- [How it works](docs/how-it-works.md) — the pipeline, the hooks, the runtime
 - [Security & trust](docs/security.md) · [CLI reference](docs/reference.md)
 - [Development](docs/development.md) · [Release checklist](docs/release.md) ·
   [Design spec](docs/superpowers/specs/2026-09-22-skilletor-design.md) ·

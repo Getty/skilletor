@@ -4,7 +4,7 @@
 
 Maintainer request, 2026-11-15 (k229): do not install every machine-detected framework into every project. Use the framework already used by the project, while retaining explicit `targets`. The maintainer selected **project decides**: user `targets` describes the machine's available/allowed harnesses, not an instruction to install every one into every project. They subsequently requested continued autonomous work without further questions.
 
-This changes the target default, not runtime selection. TypeScript remains the behavior reference and the Perl implementation changes together with it. Perl-first provisioning is a separate strand (k166).
+This changes the target default, not runtime selection.
 
 ## Approaches
 
@@ -68,6 +68,6 @@ its plugin requirement automatically; it must not lose installed files instead.
 
 ## Acceptance
 
-Shared TS/Perl cases cover Claude-only, Codex-only, both, global explicit both plus Claude-only project, explicit project override, local override, no-evidence multi-harness, single-harness bootstrap, generated-only roots, and cleanup preserving foreign files. Include check/status behavior and repeated/alternating hooks so own writes never change inferred targets.
+Conformance cases cover Claude-only, Codex-only, both, global explicit both plus Claude-only project, explicit project override, local override, no-evidence multi-harness, single-harness bootstrap, generated-only roots, and cleanup preserving foreign files. Include check/status behavior and repeated/alternating hooks so own writes never change inferred targets.
 
 Existing tests that intentionally require a target should declare it explicitly in their fixture rather than accidentally depending on machine-wide inheritance. Do not blindly regenerate expectations. Record intentional behavior changes; retain unrelated assertions. No live user-home sync, no release and no paid harness eval are part of this change.

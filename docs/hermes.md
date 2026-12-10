@@ -92,7 +92,7 @@ starter of a skilletor checkout it is linked into (`sh`, on Windows `powershell.
 else `skilletor` on `PATH`; without one it does nothing. Once per Hermes process its first
 hook starts the starter's `ensure` in the background (up to 600 seconds), so the first start can
 install Bun while each hook keeps its own short limit; until that is done, session starts and
-prompts deliver nothing, and after a failure the next session start tries again ([Which engine runs](how-it-works.md#which-engine-runs)).
+prompts deliver nothing, and after a failure the next session start tries again ([The runtime](how-it-works.md#the-runtime)).
 [`install.sh`](install.md#from-the-command-line) places a `skilletor` command in `~/.local/bin`. Hermes reads `$HERMES_HOME/.env` into
 its environment, so name the CLI there once:
 

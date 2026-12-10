@@ -67,9 +67,9 @@ session. The report says so per item. When an update changes the hooks, Codex ru
 only after you trust them again in `/hooks`. The Hermes plugin is updated on its own, with
 `hermes plugins update skilletor`.
 
-## Which engine runs
+## The runtime
 
-One: `dist/skilletor.js`, bundled with `bun build`, on the pinned Bun. Every hook calls the
+skilletor is `dist/skilletor.js`, bundled with `bun build`, on the pinned Bun. Every hook calls the
 starter itself with `run dist/skilletor.js hook <event> <host>`, the host `claude-code`,
 `codex` or `hermes` as a word, never a `--` flag: Claude Code through
 `. "${CLAUDE_PLUGIN_ROOT}/bootstrap/getty-bun.cmd" …; exit $LASTEXITCODE`, one line that sh,
