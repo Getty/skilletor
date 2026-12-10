@@ -1,0 +1,19 @@
+---
+claimed_at: 2026-12-10T16:16:45Z
+claimed_by: skilletor
+class: standard
+completed: 2026-12-10T16:16:45Z
+created: 2026-12-10T15:40:41Z
+id: 306
+priority: high
+started: 2026-12-10T16:11:05Z
+status: done
+tags:
+- release
+title: Stamp release 0.11.2
+updated: 2026-12-10T16:16:45Z
+---
+
+Brief 2026-12-10 (host names and release), part 2. Release manager stamps Changes {{$NEXT}} -> 0.11.2 with timestamp, version in package.json, .codex-plugin/plugin.json, hermes/skilletor/plugin.yaml and every bundled file, as for 0.11.1 (1f73b8c). Separate commit after part 1. No push, no tag.
+
+2026-12-10 16:16 Committed as 6f4a0dd.
