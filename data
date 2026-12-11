@@ -1,0 +1,25 @@
+---
+claimed_at: 2026-12-11T04:44:10Z
+claimed_by: main
+class: standard
+completed: 2026-12-11T04:44:03Z
+created: 2026-12-11T04:19:08Z
+id: 307
+priority: high
+started: 2026-12-11T04:19:26Z
+status: done
+tags:
+- runtime
+title: Move skilletor to @getty/agent-bun-runtime 0.3.4
+updated: 2026-12-11T04:44:10Z
+---
+
+SDK 0.3.4, source ref v0.3.4, re-render starters, rebuild dist, Changes, stamp 0.11.3. Starters: https-only redirects from an https mirror; getty-bun.sh names a missing uname under Git Bash.
+
+Ready for review: tree commit-ready, not committed. Proposed subject: Move to agent-bun-runtime 0.3.4: https-only redirects in the starters (k307)
+
+2026-12-11 04:30 Worker: SDK 0.3.4 (integrity matches npm), ref v0.3.4, starters re-rendered and copied, docs/install.md and spec to v0.3.4, Changes entry; dist unchanged (SDK code identical). Suite 1473 pass / 20 skip / 0 fail, check-dist and check-starters green, live Claude Code 2.1.345 hook run green. Open: references/runtime.md could name the new https-only redirect refusal line (skill text, for skilletor-skill-author).
+
+2026-12-11 04:42 main: full suite on exact candidate 1473 pass / 20 skip / 0 fail, check-dist green
+
+2026-12-11 04:44 Committed a07328f (move) and b279ba0 (stamp 0.11.3); runtime.md updated.
