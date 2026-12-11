@@ -1,0 +1,24 @@
+---
+class: standard
+created: 2026-11-10T17:50:37Z
+id: 150
+priority: medium
+status: backlog
+tags:
+- hooks
+- worktree
+title: 'Interval check: follow a checkout the session moved into'
+updated: 2026-12-11T05:14:23Z
+---
+
+Found in k147. Under Claude Code, `runHookCommand` sets `ctx.projectDir` from `SKILLETOR_PROJECT_DIR || CLAUDE_PROJECT_DIR`, and `userPromptSubmit` keys last-check, pending report and the background sync on that. `CLAUDE_PROJECT_DIR` stays the session's project after a `cd` (measured in k147, and the binary sets it from `projectConfigRoot ?? projectRoot`, never the cwd). So a checkout the session moved into gets no remote updates from the in-session interval check: only its local lock-vs-config check at the move (k147), a session started there, or `skilletor sync` by hand. A probe through `runHook` with `ctx.projectDir=main`, `input.cwd=wt` started the background sync for `main`.
+
+Under Codex (no `CLAUDE_PROJECT_DIR`) the key is the top level of `input.cwd`, so it already follows the cwd there (see k149).
+
+## Done when
+
+The interval check under Claude Code also covers the checkout the session works in now (the top level of `input.cwd`), or the spec says why not. Tests for both keys; `dist/` rebuilt.
+
+Triage 2026-12-10: still true on 0.11.1 (src/cli.ts sets the project from SKILLETOR_PROJECT_DIR || CLAUDE_PROJECT_DIR; projectKeyOf in src/hooks.ts prefers it over input.cwd; userPromptSubmit keys last-check, pending report and background sync on it). Next step: decide whether the interval check keys on the git top level of input.cwd under Claude Code too, with runHook tests for each key.
+
+2026-12-11 05:14 Entscheidung (Hub, 2026-12-11, Getty kann widersprechen): yes, follow the checkout. Under Claude Code the interval check (last-check, pending report, background sync) keys on the git top level of input.cwd when the cwd lies outside CLAUDE_PROJECT_DIR / SKILLETOR_PROJECT_DIR, else on that dir as now. Reason: spec §8 defines where a session works as the harness session cwd, k147 already checks the moved-to checkout locally, and Codex keys on the cwd already; keeping the env dir when the cwd is inside it covers a session started in a subdirectory and the projectConfigRoot case. Not implemented in this round: it changes the key of SessionStart, the move hooks and the background sync together and needs runHook tests for both keys — its own change.
