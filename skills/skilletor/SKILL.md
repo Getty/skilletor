@@ -68,7 +68,9 @@ skilletor trust <source>                  # confirm a project-declared source (s
 `add`, `install`, `uninstall`, `source remove` edit one `skilletor.json`, then sync; a config
 error there → exit 2, the edit stays saved. `uninstall`/`source remove` of something config
 does not declare → exit 1, config untouched even with `--force`. `check` writes nothing;
-non-zero = a sync is due. An option the command does not take → exit 2, nothing runs.
+exit 1 = a sync is due. Usage error (an option the command does not take, `--json=1`, no or
+empty `--scope`/`--project-dir`/`--path`, an extra argument) → exit 2, nothing runs. A config
+that fails to load → exit 2 for every command, on stderr (`--json`: JSON, `error` field).
 
 ## Sources
 

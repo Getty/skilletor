@@ -12,6 +12,14 @@ Revision history for skilletor and Skilletor, its Perl distribution
     a file identical to the render. The --force help line says the same.
   - Under Claude Code the report says an updated skill is active from the
     next session; a new one stays active now.
+  - A value on --json, --force or --project, a missing or empty value of
+    --scope, --project-dir or --path, and an argument beyond those a
+    command takes (skilletor trust a b) are usage errors: exit 2, one line
+    on stderr, nothing runs.
+  - A config error is exit 2 for every command, on stderr, nothing on
+    stdout; with --json it is a JSON object whose error is the message:
+    sync, check and status print their report, source list and available
+    { "error": ... }.
 
 0.11.3    2026-12-11 04:43:32Z
   - The getty-bun starters come from agent-bun-runtime 0.3.4: a download

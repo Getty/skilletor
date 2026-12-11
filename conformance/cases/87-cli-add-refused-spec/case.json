@@ -1,5 +1,5 @@
 {
-  "description": "add refusals before any config file is read: a name config load would refuse (k95), a spec that does not resolve (empty; `-x` once trimmed, k85), a definition load would refuse – an http:// or file:// tarball (k110), a GitHub tree link whose ref or path load refuses (k119, k126) – each exit 1 (a name or definition refused saying nothing was changed), even beside a project config that is no JSON; a valid add with --project then fails on that file. Nothing written.",
+  "description": "add refusals before any config file is read: a name config load would refuse (k95), a spec that does not resolve (empty; `-x` once trimmed, k85), a definition load would refuse – an http:// or file:// tarball (k110), a GitHub tree link whose ref or path load refuses (k119, k126) – each exit 1 (a name or definition refused saying nothing was changed), even beside a project config that is no JSON; a valid add with --project then fails on that file, exit 2 (a config error, k170). Nothing written.",
   "steps": [
     { "id": "bad-name", "op": "cli", "argv": ["add", ".hidden", "${HOME}/dev/x"] },
     { "id": "empty-spec", "op": "cli", "argv": ["add", ""] },

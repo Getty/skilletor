@@ -1,0 +1,6 @@
+{
+  "changed": false,
+  "sources": [],
+  "warnings": [],
+  "error": "${HOME}/.claude/skilletor.json: invalid JSON (unexpected end of input)"
+}

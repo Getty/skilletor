@@ -1,0 +1,20 @@
+{
+  "description": "k170: a user config that is not JSON stops every command before it does anything – exit 2, the error on stderr and nothing on stdout; under --json a JSON object on stderr whose error is the message: sync, check and status their report, source list and available { error }. The config stays as it was.",
+  "steps": [
+    { "id": "sync", "op": "cli", "argv": ["sync"] },
+    { "id": "sync-json", "op": "cli", "argv": ["sync", "--json"] },
+    { "id": "check", "op": "cli", "argv": ["check"] },
+    { "id": "check-json", "op": "cli", "argv": ["check", "--json"] },
+    { "id": "status", "op": "cli", "argv": ["status"] },
+    { "id": "status-json", "op": "cli", "argv": ["status", "--json"] },
+    { "id": "source-list", "op": "cli", "argv": ["source", "list"] },
+    { "id": "source-list-json", "op": "cli", "argv": ["source", "list", "--json"] },
+    { "id": "available", "op": "cli", "argv": ["available"] },
+    { "id": "available-json", "op": "cli", "argv": ["available", "--json"] },
+    { "id": "trust", "op": "cli", "argv": ["trust", "shared"] },
+    { "id": "install", "op": "cli", "argv": ["install", "foo@shared"] },
+    { "id": "uninstall", "op": "cli", "argv": ["uninstall", "foo@shared"] },
+    { "id": "add", "op": "cli", "argv": ["add", "x", "${TMP}/cwd"] },
+    { "id": "source-remove", "op": "cli", "argv": ["source", "remove", "shared"], "tree": true }
+  ]
+}

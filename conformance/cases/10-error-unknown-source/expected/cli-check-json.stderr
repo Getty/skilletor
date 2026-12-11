@@ -1,1 +1,6 @@
-skilletor: ${HOME}/.claude/skilletor.json: user install "perl-moo@nowhere" references unknown source "nowhere"
+{
+  "changed": false,
+  "sources": [],
+  "warnings": [],
+  "error": "${HOME}/.claude/skilletor.json: user install \"perl-moo@nowhere\" references unknown source \"nowhere\""
+}

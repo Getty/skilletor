@@ -29,9 +29,9 @@ A sync that stopped midway (a write error) keeps what it wrote; `status` marks t
 
 ## When a sync is due — `check`
 
-`check` writes nothing and exits non-zero when a sync is due: a source moved, the config no
-longer matches the lock, vars changed, the last sync stopped midway. What the last sync
-could not install although its source was there counts once.
+`check` writes nothing and exits 1 when a sync is due: a source moved, the config no longer
+matches the lock, vars changed, the last sync stopped midway (exit 2: a usage or config
+error). What the last sync could not install although its source was there counts once.
 
 ## What syncs on its own — the hooks
 

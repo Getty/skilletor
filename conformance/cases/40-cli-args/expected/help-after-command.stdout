@@ -37,4 +37,5 @@ Options:
   -h, --help            Show this help (anywhere; nothing else runs)
   -v, --version         Show the version (first argument only)
 
-An option the command does not accept is an error (exit 2).
+A usage error (an option the command does not accept, a value an option
+cannot take or lacks, an extra argument) and a config error exit 2.

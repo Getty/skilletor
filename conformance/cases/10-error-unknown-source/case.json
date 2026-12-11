@@ -1,5 +1,5 @@
 {
-  "description": "An install entry naming no configured source is a config error: nothing is resolved, a sync touches nothing. Through the CLI, exit 2 each: sync's report on stderr (text, or JSON with --json), check's error as one stderr line – with --json too – and status's report on stdout.",
+  "description": "An install entry naming no configured source is a config error: nothing is resolved, a sync touches nothing. Through the CLI, exit 2 each, everything on stderr (k170): sync's report (text, or JSON with --json), check's error as one line or its report as JSON with --json, and status's report (text, or JSON with --json).",
   "steps": [
     {
       "id": "resolve",

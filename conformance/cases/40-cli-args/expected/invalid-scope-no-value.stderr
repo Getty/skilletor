@@ -1,1 +1,1 @@
-skilletor: invalid --scope: undefined
+skilletor: --scope needs a value (user, project or all)

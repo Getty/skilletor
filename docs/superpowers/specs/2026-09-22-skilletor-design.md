@@ -1150,9 +1150,9 @@ skilletor hook <event>                    # for hooks.json only
 `add`/`install`/`uninstall` edit only the config (default: the user config) and then run
 `sync`. The declarative config stays the single source of truth.
 
-`sync` exits 2 on a config error (§6.6: nothing touched; no harness detected, say, or a
-source the config refuses). `add`, `install`, `uninstall` and `source remove` exit 2 as
-well when the sync they run after their edit stops at one (k103). Their edit is saved and
+`sync`, as every command, exits 2 on a config error (§6.6: nothing touched; no harness
+detected, say, or a source the config refuses). `add`, `install`, `uninstall` and `source
+remove` exit 2 as well when the sync they run after their edit stops at one (k103). Their edit is saved and
 not rolled back – the config stays what the user asked for, and the next `sync` after the
 fix applies it – so the error on stderr says plainly that the config edit itself was saved
 and names the file, instead of `sync`'s "nothing changed". An `add` that keeps an existing
@@ -1206,8 +1206,8 @@ command then loads the config with that one entry of that one file declared but 
 that load is config load itself, so every other source still goes through its check. If
 it loads, the entry is removed and the sync runs as after any `source remove`. Anything
 else load refuses – another source, the same name in another config file, a key outside
-`sources` – stops the command before the edit, `--force` or not (exit 1, every config
-byte-identical, no sync), with load's own error for what is left. The in-use rule is the
+`sources` – stops the command before the edit, `--force` or not (exit 2 as any config
+error, k170; every config byte-identical, no sync), with load's own error for what is left. The in-use rule is the
 usual one: an explicit entry, wildcard or bundle of that source in any config refuses it
 without `--force` (the lock may still hold items installed before the entry broke);
 `uninstall` them first, whose sync stops at the refused source (exit 2, the edit saved),
@@ -1226,6 +1226,21 @@ command's help where one exists, else the general usage) and does nothing else �
 --help` never syncs. `-v`/`--version` counts only as the first argument. An option (an
 argument starting with `-`) that the command does not accept is a usage error: exit 2, a
 message naming the option, nothing touched.
+
+**Exit 2: usage and config errors** (k170). A usage error is one line on stderr, exit 2,
+nothing touched; the arguments are checked in this order and the first problem is the
+message: an option the command does not accept; a value on an option that takes none
+(`--json=1`, `--force=`, `--project=x`); an option that takes a value (`--scope`,
+`--project-dir`, `--path`) given none or an empty one (`--scope` last, `--project-dir=`,
+`--path ""`); an invalid `--scope`; fewer operands than the command's usage line needs, or
+more than it takes (`sync user`, `trust a b`, `add name spec more`). The next argument is
+the value of an option that takes one, even when it starts with `-` (`-h`/`--help` still
+wins). A config error – a config file load refuses, no harness detected – is exit 2 for
+every command, on stderr, nothing on stdout: as text, or with `--json` as one JSON object
+whose `error` is the message – `sync`, `check` and `status` print their report with
+`error` set, `source list` and `available`, whose output is a list, `{ "error": … }`. Exit 1 stays a command
+error: what the command was asked for cannot be done (an unknown source or item, a refused
+spec, a name the target config does not declare). `hook` is exempt from all of it (§8).
 
 ## 8. Hooks and messages
 

@@ -664,6 +664,112 @@ test("an option the command does not accept: exit 2, named, nothing touched", ()
   }
 });
 
+// k170: the usage contract (spec §7). Each case is a usage error – exit 2, one stderr line
+// naming what is wrong, nothing on stdout – and nothing runs: no config edit, no sync, no
+// trust record. Before k170 `--json=1` was taken as no option (sync printed text, exit 0), a
+// missing --scope value read "undefined", an empty --project-dir meant no project, and an
+// extra operand was ignored (trust s extra trusted s).
+function usageRefused(h: ReturnType<typeof hygieneHome>, args: string[], stderr: string) {
+  const r = runCli(args, h.env);
+  assert.equal(r.status, 2, `${args.join(" ")}: ${r.stdout}${r.stderr}`);
+  assert.equal(r.stdout, "", args.join(" "));
+  assert.equal(r.stderr, `skilletor: ${stderr}\n`, args.join(" "));
+  h.untouched();
+  assert.equal(existsSync(join(h.home, ".claude", "skilletor", "trust.json")), false, `${args.join(" ")}: nothing trusted`);
+}
+
+test("k170: a value on a boolean option is a usage error", () => {
+  const h = hygieneHome("k170-bool");
+  const pd = ["--project-dir", h.home];
+  const cases: [string[], string][] = [
+    [["sync", "--json=1"], "--json takes no value: --json=1"],
+    [["sync", "--force=yes", "--json"], "--force takes no value: --force=yes"],
+    [["check", "--json="], "--json takes no value: --json="],
+    [["available", "--json=true"], "--json takes no value: --json=true"],
+    [["install", "foo@s", "--project=1"], "--project takes no value: --project=1"],
+    [["source", "remove", "s", "--force=1"], "--force takes no value: --force=1"],
+  ];
+  for (const [args, msg] of cases) usageRefused(h, [...args, ...pd], msg);
+});
+
+test("k170: a missing or empty option value is a usage error", () => {
+  const h = hygieneHome("k170-value");
+  const pd = ["--project-dir", h.home];
+  const scope = "--scope needs a value (user, project or all)";
+  const cases: [string[], string][] = [
+    [["status", ...pd, "--scope"], scope],
+    [["sync", "--scope=", ...pd], scope],
+    [["check", "--scope", "", ...pd], scope],
+    [["sync", "--project-dir"], "--project-dir needs a directory"],
+    [["sync", "--project-dir="], "--project-dir needs a directory"],
+    [["status", "--project-dir", ""], "--project-dir needs a directory"],
+    [["add", "x", h.home, ...pd, "--path"], "--path needs a directory"],
+    [["add", "x", h.home, "--path=", ...pd], "--path needs a directory"],
+    [["add", "x", h.home, "--path", "", ...pd], "--path needs a directory"],
+  ];
+  for (const [args, msg] of cases) usageRefused(h, args, msg);
+});
+
+test("k170: an operand beyond what the command takes is a usage error", () => {
+  const h = hygieneHome("k170-extra");
+  const pd = ["--project-dir", h.home];
+  const cases: [string[], string][] = [
+    [["sync", "user"], "sync"],
+    [["check", "now"], "check"],
+    [["status", "all"], "status"],
+    [["add", "x", h.home, "more"], "add"],
+    [["source", "list", "s"], "source list"],
+    [["source", "remove", "s", "more"], "source remove"],
+    [["available", "s", "more"], "available"],
+    [["trust", "s", "more"], "trust"],
+  ];
+  for (const [args, cmd] of cases) {
+    const extra = args[args.length - 1]!;
+    usageRefused(h, [...args, ...pd], `unexpected argument for ${cmd}: ${extra} (run skilletor --help)`);
+  }
+});
+
+// k170: a config the load refuses is exit 2 for every command, on stderr – never stdout – and
+// under --json a JSON object on stderr whose `error` is the message (sync, check and status
+// keep their report's shape; source list and available, whose output is a list, `{ error }`).
+// Before k170 status wrote it to stdout, check ignored --json, and source list, available,
+// trust, install, uninstall, add and source remove exited 1.
+test("k170: a config error is exit 2 on stderr for every command, JSON under --json", () => {
+  const home = join(tmp.dir, "k170-config-home");
+  mkdirSync(join(home, ".claude"), { recursive: true });
+  const cfg = join(home, ".claude", "skilletor.json");
+  const broken = `{ "sources": `;
+  writeFileSync(cfg, broken);
+  const env = claudeOnlyEnv(home);
+  const pd = ["--project-dir", home];
+  const problem = `${cfg}: invalid JSON (`;
+  const text: string[][] = [
+    ["sync"], ["check"], ["status"], ["source", "list"], ["available"], ["trust", "s"],
+    ["install", "foo@s"], ["uninstall", "foo@s"], ["add", "x", home], ["source", "remove", "s"],
+  ];
+  for (const args of text) {
+    const r = runCli([...args, ...pd], env);
+    assert.equal(r.status, 2, `${args.join(" ")}: ${r.stdout}${r.stderr}`);
+    assert.equal(r.stdout, "", args.join(" "));
+    assert.match(r.stderr, /^skilletor: [^\n]*\n$/, args.join(" "));
+    assert.ok(r.stderr.includes(problem), `${args.join(" ")}: ${r.stderr}`);
+  }
+  const json: [string[], string[]][] = [
+    [["sync"], ["error", "scopes"]], [["check"], ["changed", "error", "sources", "warnings"]],
+    [["status"], ["error", "scopes"]], [["source", "list"], ["error"]], [["available"], ["error"]],
+  ];
+  for (const [args, keys] of json) {
+    const r = runCli([...args, "--json", ...pd], env);
+    assert.equal(r.status, 2, `${args.join(" ")}: ${r.stdout}${r.stderr}`);
+    assert.equal(r.stdout, "", args.join(" "));
+    const out = JSON.parse(r.stderr) as Record<string, unknown>;
+    assert.deepEqual(Object.keys(out).sort(), keys, args.join(" "));
+    assert.ok(String(out.error).startsWith(problem), `${args.join(" ")}: ${r.stderr}`);
+  }
+  assert.equal(readFileSync(cfg, "utf8"), broken, "config untouched");
+  assert.equal(existsSync(join(home, ".claude", "skilletor", "trust.json")), false, "nothing trusted");
+});
+
 // k280: Claude Code's and Codex's payload is read by the SDK codec. Asserts: a stdin that is no
 // JSON object, or an object whose `cwd` is no string, is the SDK's silent failure – exit 0,
 // nothing on stdout, one `agent-bun-runtime: HOOK_INPUT_INVALID:` line on stderr (before k280
@@ -1334,11 +1440,11 @@ test("k114: source remove of a name the target config lacks exits 1, prints no r
 // or not, so only a hand edit removed it. Asserts, through the real binary: the one refused
 // entry of the target config – an http:// url in the user config, a `ref: ""` in the project
 // config with --project – is removed, exit 0, "removed source" on stdout, nothing on stderr,
-// the file's other keys kept. A second refused source in the file: exit 1, load's error for
-// that one on stderr, nothing on stdout, file byte-identical, no lock. In use: exit 1 without
+// the file's other keys kept. A second refused source in the file: exit 2 (a config error,
+// k170), load's error for that one on stderr, nothing on stdout, file byte-identical, no lock. In use: exit 1 without
 // --force, file byte-identical; with --force exit 2 as any `source remove` whose sync stops
 // at a config error (k103) – the item left without its source – the edit saved and named.
-test("k120: source remove of the one entry config load refuses removes it; any other error still exits 1", () => {
+test("k120: source remove of the one entry config load refuses removes it; any other config error exits 2", () => {
   const home = join(tmp.dir, "k120-home");
   const proj = join(tmp.dir, "k120-proj");
   mkdirSync(join(home, ".claude"), { recursive: true });
@@ -1373,7 +1479,7 @@ test("k120: source remove of the one entry config load refuses removes it; any o
   writeFileSync(cfg, two);
   for (const force of [[], ["--force"]]) {
     r = runCli(["source", "remove", "web", ...force, ...common], env);
-    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.equal(r.status, 2, r.stdout + r.stderr);
     assert.equal(r.stdout, "");
     assert.equal(r.stderr, `skilletor: ${cfg}: sources.other.ref "" must not be empty (omit "ref" for the remote's HEAD)\n`);
     assert.equal(readFileSync(cfg, "utf8"), two, "byte-identical");

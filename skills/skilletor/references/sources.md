@@ -18,7 +18,7 @@ set `ref` by hand); a file link or any other page (`/issues`) is refused.
 refuses that entry (a hand-written `"ref": ""`: fix it by hand), a tree link or `--path`
 pins a ref or path the entry lacks (set it by hand or use another name) or the name has another address
 (use another name); `source remove <name>` first gets past all three. `source remove` also
-drops an entry config load refuses (an `http://` url) unless load refuses more (then exit 1,
+drops an entry config load refuses (an `http://` url) unless load refuses more (then exit 2,
 config untouched).
 
 ## Layouts a source can have

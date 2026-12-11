@@ -1,5 +1,5 @@
 {
-  "description": "Two entries config load refuses, one per file (k120): source remove of either exits 1 with load's error for the other, --force or not – nothing edited, no sync; source list (with --json too, still the one stderr line) and trust exit 1 with load's first error.",
+  "description": "Two entries config load refuses, one per file (k120): source remove of either exits 2 (a config error, k170) with load's error for the other, --force or not – nothing edited, no sync; source list (with --json as { error } on stderr) and trust exit 2 with load's first error.",
   "steps": [
     { "id": "remove-user", "op": "cli", "argv": ["source", "remove", "web", "--force"], "tree": true },
     { "id": "remove-project", "op": "cli", "argv": ["source", "remove", "tools", "--project"], "tree": true },

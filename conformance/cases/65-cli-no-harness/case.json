@@ -1,5 +1,5 @@
 {
-  "description": "No agent harness on the machine (spec §14.1): neither Claude Code's marker (\"claude\": false) nor Codex's. Through the CLI, exit 2 each with the markers looked for and the fix named, nothing installed: sync's report on stderr (text, or JSON with --json), check's error one stderr line, status's report on stdout (text, or JSON with --json).",
+  "description": "No agent harness on the machine (spec §14.1): neither Claude Code's marker (\"claude\": false) nor Codex's. Through the CLI, exit 2 each with the markers looked for and the fix named, nothing installed: everything on stderr (k170): sync's report (text, or JSON with --json), check's error one line, status's report (text, or JSON with --json).",
   "claude": false,
   "git": {
     "shared": { "url": "https://conformance.invalid/shared.git", "commits": [{ "tree": "sources/shared" }] }

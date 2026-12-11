@@ -14388,7 +14388,8 @@ Options:
   -h, --help            Show this help (anywhere; nothing else runs)
   -v, --version         Show the version (first argument only)
 
-An option the command does not accept is an error (exit 2).
+A usage error (an option the command does not accept, a value an option
+cannot take or lacks, an extra argument) and a config error exit 2.
 `;
 var ACCEPTED = {
   sync: ["--scope", "--json", "--force"],
@@ -14410,36 +14411,70 @@ function unknownOption(cmd, flags) {
   return flags.options.find((o) => o !== "--project-dir" && !accepted.includes(o));
 }
 function parseFlags(args) {
-  const flags = { scope: "all", json: false, force: false, project: false, paths: [], pathMissing: false, options: [], rest: [] };
+  const flags = { scope: "all", json: false, force: false, project: false, paths: [], options: [], rest: [] };
   for (let i = 0;i < args.length; i++) {
     const a = args[i];
     if (a.startsWith("-"))
       flags.options.push(a.startsWith("--") ? a.replace(/=.*/s, "") : a);
+    const value = (name, what) => {
+      const v = a === name ? args[++i] : a.slice(name.length + 1);
+      if (!v)
+        flags.problem ??= `${name} needs ${what}`;
+      return v || undefined;
+    };
     if (a === "--json")
       flags.json = true;
     else if (a === "--force")
       flags.force = true;
     else if (a === "--project")
       flags.project = true;
-    else if (a === "--scope")
-      flags.scope = args[++i];
-    else if (a.startsWith("--scope="))
-      flags.scope = a.slice(8);
-    else if (a === "--project-dir")
-      flags.projectDir = args[++i];
-    else if (a.startsWith("--project-dir="))
-      flags.projectDir = a.slice(14);
-    else if (a === "--path") {
-      if (i + 1 < args.length)
-        flags.paths.push(args[++i]);
-      else
-        flags.pathMissing = true;
-    } else if (a.startsWith("--path="))
-      flags.paths.push(a.slice(7));
-    else
+    else if (/^--(json|force|project)=/s.test(a))
+      flags.problem ??= `${a.replace(/=.*/s, "")} takes no value: ${a}`;
+    else if (a === "--scope" || a.startsWith("--scope="))
+      flags.scope = value("--scope", "a value (user, project or all)") ?? flags.scope;
+    else if (a === "--project-dir" || a.startsWith("--project-dir="))
+      flags.projectDir = value("--project-dir", "a directory") ?? flags.projectDir;
+    else if (a === "--path" || a.startsWith("--path=")) {
+      const dir = value("--path", "a directory");
+      if (dir !== undefined)
+        flags.paths.push(dir);
+    } else
       flags.rest.push(a);
   }
   return flags;
+}
+var OPERANDS = {
+  sync: { min: 0, max: 0 },
+  check: { min: 0, max: 0 },
+  status: { min: 0, max: 0 },
+  add: { min: 1, max: 2, missing: "add needs a source spec" },
+  "source list": { min: 0, max: 0 },
+  "source remove": { min: 1, max: 1, missing: "source remove needs a name", named: true },
+  available: { min: 0, max: 1 },
+  install: { min: 1, max: Infinity, missing: "install needs at least one item" },
+  uninstall: { min: 1, max: Infinity, missing: "uninstall needs at least one item" },
+  trust: { min: 1, max: 1, missing: "trust needs a source name", named: true }
+};
+function usageError(cmd, flags) {
+  const unknown = unknownOption(cmd, flags);
+  if (unknown !== undefined) {
+    const name = cmd === "source" && Object.hasOwn(ACCEPTED, `source ${flags.rest[0]}`) ? `source ${flags.rest[0]}` : cmd;
+    return `unknown option for ${name}: ${unknown} (run skilletor --help)`;
+  }
+  if (flags.problem !== undefined)
+    return flags.problem;
+  if (!["user", "project", "all"].includes(flags.scope))
+    return `invalid --scope: ${flags.scope}`;
+  const key = cmd === "source" ? `source ${flags.rest[0]}` : cmd;
+  if (!Object.hasOwn(OPERANDS, key))
+    return;
+  const takes = OPERANDS[key];
+  const operands = cmd === "source" ? flags.rest.slice(1) : flags.rest;
+  if (operands.length < takes.min || takes.named && operands[0] === "")
+    return takes.missing;
+  if (operands.length > takes.max)
+    return `unexpected argument for ${key}: ${operands[takes.max]} (run skilletor --help)`;
+  return;
 }
 function makeContext2(flags) {
   const home = os2.homedir();
@@ -14533,6 +14568,10 @@ function syncFailed(r, opts = {}) {
   }
   return 2;
 }
+function configFailed(text) {
+  printText(process.stderr, text);
+  return 2;
+}
 async function run(argv) {
   if (argv[0] === "--version" || argv[0] === "-v") {
     process.stdout.write(VERSION + `
@@ -14551,14 +14590,9 @@ async function run(argv) {
   const flags = parseFlags(argv.slice(1));
   if (cmd === "hook")
     return runHookCommand(flags.rest);
-  const unknown = unknownOption(cmd, flags);
-  if (unknown !== undefined) {
-    const name = cmd === "source" && Object.hasOwn(ACCEPTED, `source ${flags.rest[0]}`) ? `source ${flags.rest[0]}` : cmd;
-    printLines(process.stderr, [`skilletor: unknown option for ${name}: ${unknown} (run skilletor --help)`]);
-    return 2;
-  }
-  if (!["user", "project", "all"].includes(flags.scope)) {
-    printLines(process.stderr, [`skilletor: invalid --scope: ${flags.scope}`]);
+  const usage = usageError(cmd, flags);
+  if (usage !== undefined) {
+    printLines(process.stderr, [`skilletor: ${usage}`]);
     return 2;
   }
   try {
@@ -14573,29 +14607,19 @@ async function run(argv) {
       }
       case "check": {
         const r = await check(ctx, { scope: flags.scope });
-        if (r.error) {
-          printLines(process.stderr, [`skilletor: ${r.error}`]);
-          return 2;
-        }
+        if (r.error)
+          return configFailed(flags.json ? JSON.stringify(r, null, 2) : `skilletor: ${r.error}`);
         printText(process.stdout, flags.json ? JSON.stringify(r, null, 2) : r.changed ? "changed" : "up to date");
         return r.changed ? 1 : 0;
       }
       case "status": {
         const r = status(ctx, { scope: flags.scope });
+        if (r.error)
+          return configFailed(flags.json ? JSON.stringify(r, null, 2) : statusText(r));
         printText(process.stdout, flags.json ? JSON.stringify(r, null, 2) : statusText(r));
-        return r.error ? 2 : 0;
+        return 0;
       }
       case "add": {
-        if (flags.pathMissing) {
-          process.stderr.write(`skilletor: --path needs a directory
-`);
-          return 2;
-        }
-        if (flags.rest.length === 0) {
-          process.stderr.write(`skilletor: add needs a source spec
-`);
-          return 2;
-        }
         const name = flags.rest.length >= 2 ? flags.rest[0] : undefined;
         const spec = flags.rest.length >= 2 ? flags.rest[1] : flags.rest[0];
         const r = await cmdAdd(ctx, { name, spec, project: flags.project, paths: flags.paths });
@@ -14618,11 +14642,6 @@ async function run(argv) {
         }
         if (sub === "remove") {
           const name = flags.rest[1];
-          if (!name) {
-            process.stderr.write(`skilletor: source remove needs a name
-`);
-            return 2;
-          }
           const r = await cmdSourceRemove(ctx, { name, project: flags.project, force: flags.force });
           if (r.error)
             return syncFailed(r, { saved: configPath(ctx, flags.project) });
@@ -14649,11 +14668,6 @@ async function run(argv) {
         return 0;
       }
       case "install": {
-        if (flags.rest.length === 0) {
-          process.stderr.write(`skilletor: install needs at least one item
-`);
-          return 2;
-        }
         const r = await cmdInstall({ ...ctx, prompt: ttyPrompter() }, { items: flags.rest, project: flags.project });
         if (r.error)
           return syncFailed(r, { saved: configPath(ctx, flags.project) });
@@ -14661,11 +14675,6 @@ async function run(argv) {
         return 0;
       }
       case "uninstall": {
-        if (flags.rest.length === 0) {
-          process.stderr.write(`skilletor: uninstall needs at least one item
-`);
-          return 2;
-        }
         const r = await cmdUninstall(ctx, { items: flags.rest, project: flags.project });
         for (const h of r.hints)
           printLines(process.stderr, [`skilletor: warning: ${h}`]);
@@ -14675,13 +14684,7 @@ async function run(argv) {
         return 0;
       }
       case "trust": {
-        const name = flags.rest[0];
-        if (!name) {
-          process.stderr.write(`skilletor: trust needs a source name
-`);
-          return 2;
-        }
-        const r = cmdTrust(ctx, { name });
+        const r = cmdTrust(ctx, { name: flags.rest[0] });
         printLines(process.stdout, [`trusted source ${r.name} (${backendLabel(r)})`]);
         return 0;
       }
@@ -14690,6 +14693,8 @@ async function run(argv) {
         return 2;
     }
   } catch (err) {
+    if (err instanceof ConfigError)
+      return configFailed(flags.json ? JSON.stringify({ error: err.message }, null, 2) : `skilletor: ${err.message}`);
     printText(process.stderr, `skilletor: ${err.message}`);
     return 1;
   }

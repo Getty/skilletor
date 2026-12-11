@@ -1,1 +1,3 @@
-skilletor: ${HOME}/.claude/skilletor.json: sources.web.url "http://host/x.tar.gz" must be an https:// URL
+{
+  "error": "${HOME}/.claude/skilletor.json: sources.web.url \"http://host/x.tar.gz\" must be an https:// URL"
+}

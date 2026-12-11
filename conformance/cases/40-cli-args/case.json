@@ -1,5 +1,5 @@
 {
-  "description": "The CLI's argument layer, byte for byte: --version only first, --help anywhere and alone, the options each command accepts, an unknown option, command or --scope (a missing value is the string undefined, k170), a missing operand (an empty one counts as missing for trust) – nothing runs, so the user's config stays as it was and no sync installs foo.",
+  "description": "The CLI's argument layer, byte for byte: --version only first, --help anywhere and alone, the options each command accepts, an unknown option, command or --scope, a value on a boolean option and a missing or empty option value (k170), a missing operand (an empty one counts as missing for trust) and one more than the command takes (k170) – nothing runs, so the user's config stays as it was and no sync installs foo.",
   "git": {
     "shared": { "url": "https://conformance.invalid/shared.git", "commits": [{ "tree": "sources/shared" }] }
   },
@@ -49,6 +49,21 @@
     { "id": "accepted-trust", "op": "cli", "argv": ["trust", "shared", "--project-dir", "${TMP}/cwd", "--bogus"] },
     { "id": "invalid-scope", "op": "cli", "argv": ["status", "--scope", "everything"] },
     { "id": "invalid-scope-no-value", "op": "cli", "argv": ["check", "--scope"] },
+    { "id": "empty-scope", "op": "cli", "argv": ["status", "--scope="] },
+    { "id": "no-project-dir", "op": "cli", "argv": ["status", "--project-dir"] },
+    { "id": "empty-project-dir", "op": "cli", "argv": ["sync", "--project-dir="] },
+    { "id": "empty-path", "op": "cli", "argv": ["add", "x", "${TMP}/nowhere", "--path="] },
+    { "id": "value-on-json", "op": "cli", "argv": ["sync", "--json=1"] },
+    { "id": "value-on-force", "op": "cli", "argv": ["source", "remove", "shared", "--force="] },
+    { "id": "value-on-project", "op": "cli", "argv": ["install", "foo@shared", "--project=1"] },
+    { "id": "extra-sync", "op": "cli", "argv": ["sync", "user"] },
+    { "id": "extra-check", "op": "cli", "argv": ["check", "all"] },
+    { "id": "extra-status", "op": "cli", "argv": ["status", "all"] },
+    { "id": "extra-add", "op": "cli", "argv": ["add", "x", "${TMP}/nowhere", "more"] },
+    { "id": "extra-source-list", "op": "cli", "argv": ["source", "list", "shared"] },
+    { "id": "extra-source-remove", "op": "cli", "argv": ["source", "remove", "shared", "more"] },
+    { "id": "extra-available", "op": "cli", "argv": ["available", "shared", "more"] },
+    { "id": "extra-trust", "op": "cli", "argv": ["trust", "shared", "more"] },
     { "id": "add-no-spec", "op": "cli", "argv": ["add"] },
     { "id": "source-no-subcommand", "op": "cli", "argv": ["source"] },
     { "id": "source-remove-no-name", "op": "cli", "argv": ["source", "remove"] },
