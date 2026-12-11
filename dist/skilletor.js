@@ -9684,6 +9684,8 @@ import { existsSync as existsSync5, lstatSync as lstatSync4, mkdirSync as mkdirS
 import { join as join7, resolve as resolvePath2 } from "path";
 var DEFAULT_TIMEOUT_MS = 60000;
 var STOPS = ["SIGTERM", "SIGINT", "SIGHUP"];
+var END_TREE = process.platform === "win32";
+var END_TREE_GRACE_MS = 2000;
 var CHECKOUT_AS_IS = process.platform === "win32" ? ["-c", "core.autocrlf=false", "-c", "core.eol=lf", "-c", "core.longpaths=true"] : [];
 function gitCacheName(url, ref) {
   const identity = ref ? JSON.stringify([url, ref]) : url;
@@ -9692,6 +9694,25 @@ function gitCacheName(url, ref) {
 var ORIGIN_REFSPEC = "+refs/heads/*:refs/remotes/origin/*";
 
 class CacheRejected extends Error {
+}
+function endTree(child, killTree = taskkillTree, graceMs = END_TREE_GRACE_MS) {
+  if (child.pid === undefined)
+    return;
+  killTree(child.pid).catch(() => {
+    if (child.exitCode === null && child.signalCode === null)
+      child.kill();
+  }).finally(() => {
+    setTimeout(() => {
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+    }, graceMs).unref();
+  });
+}
+function taskkillTree(pid) {
+  const taskkill = join7(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe");
+  return new Promise((done, fail) => {
+    execFile(taskkill, ["/PID", String(pid), "/T", "/F"], { windowsHide: true, timeout: END_TREE_GRACE_MS }, (err) => err ? fail(err) : done());
+  });
 }
 
 class GitSource {
@@ -9703,14 +9724,17 @@ class GitSource {
     return join7(this.opts.cacheRoot, gitCacheName(this.opts.url, this.opts.ref));
   }
   run(cwd, args, timeoutMs, env = {}) {
+    const limit = timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     return new Promise((resolvePromise, reject) => {
-      execFile("git", [...CHECKOUT_AS_IS, ...args], {
+      let timer;
+      const child = execFile("git", [...CHECKOUT_AS_IS, ...args], {
         cwd: cwd || undefined,
-        timeout: timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+        ...END_TREE ? {} : { timeout: limit },
         env: gitEnv({ ...cwd ? { GIT_CEILING_DIRECTORIES: resolvePath2(cwd, "..") } : {}, ...env }),
         maxBuffer: 32 * 1024 * 1024,
         windowsHide: true
       }, (err, stdout, stderr) => {
+        clearTimeout(timer);
         if (err?.signal && !err.killed && STOPS.includes(err.signal) && process.platform !== "win32") {
           process.kill(process.pid, err.signal);
         }
@@ -9719,6 +9743,8 @@ class GitSource {
         else
           resolvePromise(stdout.toString());
       });
+      if (END_TREE && limit > 0)
+        timer = setTimeout(() => endTree(child), limit);
     });
   }
   isRepo(dir) {

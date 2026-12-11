@@ -1,13 +1,14 @@
 // Tests for the git source backend, against local bare repos (no network).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import { join, resolve as resolvePath } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { makeTmpDir, type TmpDir } from "./helpers/tmp.ts";
 import { prependPath, writeRemoteHelper } from "./helpers/remote-helper.ts";
-import { GitSource } from "../src/sources/git.ts";
+import { endTree, GitSource } from "../src/sources/git.ts";
 
 const ENV = {
   GIT_AUTHOR_NAME: "t",
@@ -546,4 +547,86 @@ test("k293: a fetch our time limit kills fails the resolve and raises no stop", 
     restore();
     tmp.cleanup();
   }
+});
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+// k302: a git our time limit ends is gone, its connection with it, when its run fails. On Windows
+// the `git` on PATH is Git for Windows' wrapper: ending only the wrapper left the real git running
+// and connected (check's cap of 8 then had 12 connections open). A git:// server that accepts and
+// never answers. Asserts: the ask fails after the limit, with git's command named; the server saw
+// one connection, and it is closed once the ask has failed. Linux and macOS run git itself, no
+// wrapper, so there this held before the fix too: the Windows CI leg is what shows the tree kill.
+test("k302: a git its time limit ends is gone, its connection closed, once the ask failed", async (t) => {
+  const tmp = makeTmpDir();
+  t.after(tmp.cleanup);
+  const server = createServer();
+  let asked = 0, open = 0;
+  server.on("connection", (socket) => {
+    asked++;
+    open++;
+    let gone = false;
+    const left = () => { if (!gone) open--; gone = true; };
+    socket.on("error", () => {});
+    socket.on("end", left);
+    socket.on("close", left);
+    socket.resume();
+  });
+  await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+  t.after(() => { server.close(); });
+  const port = (server.address() as AddressInfo).port;
+  const T = 1500;
+  const started = Date.now();
+  const src = new GitSource({ url: `git://127.0.0.1:${port}/r`, cacheRoot: join(tmp.dir, "cache"), timeoutMs: T });
+  await assert.rejects(src.check("git:abc"), (err: Error) => {
+    assert.match(err.message, /^git ls-remote -- git:\/\/127\.0\.0\.1:\d+\/r .*: \S[^]*\S$/);
+    return true;
+  });
+  const took = Date.now() - started;
+  assert.ok(took >= T - 100, `failed after ${took} ms, before the limit`);
+  for (let i = 0; i < 20 && open > 0; i++) await sleep(50); // the close reaches the server
+  assert.deepEqual({ asked, open }, { asked: 1, open: 0 }, "the timed-out git still holds its connection");
+});
+
+// k302: endTree, with the tree kill a test provides where there is no taskkill: a wrapper (sh)
+// whose child holds the output pipes, as the real git under Git for Windows' wrapper does; the
+// given kill ends that child and the wrapper. Asserts: the run settles once the whole tree is
+// gone – the pipes close, long before the grace – and when the tree kill fails, the root is
+// killed and the run still settles, after the grace, though the orphaned child holds the pipes.
+test("k302: endTree settles a run once its tree is gone, and after the grace when the tree kill fails", { skip: process.platform === "win32" && "sh wrapper" }, async (t) => {
+  const tmp = makeTmpDir();
+  t.after(tmp.cleanup);
+  const pids: number[] = [];
+  t.after(() => {
+    for (const pid of pids) try { process.kill(pid, "SIGKILL"); } catch { /* gone */ }
+  });
+  const wrapper = async (name: string) => {
+    const pidFile = join(tmp.dir, name);
+    let settle!: (err: Error | null) => void;
+    const settled = new Promise<Error | null>((done) => { settle = done; });
+    const child = execFile("sh", ["-c", `sleep 30 & echo $! > '${pidFile}'; wait`], (err) => settle(err));
+    pids.push(child.pid!);
+    while (!existsSync(pidFile) || !readFileSync(pidFile, "utf8").endsWith("\n")) await sleep(10);
+    const held = Number(readFileSync(pidFile, "utf8"));
+    pids.push(held);
+    return { child, settled, held };
+  };
+  const GRACE = 600;
+
+  const ended = await wrapper("ended");
+  let start = Date.now();
+  endTree(ended.child, async (pid) => {
+    process.kill(ended.held, "SIGKILL");
+    process.kill(pid, "SIGKILL");
+  }, 10_000);
+  assert.ok(await ended.settled, "a killed run fails");
+  assert.ok(Date.now() - start < 5_000, `settled after ${Date.now() - start} ms: the pipes stayed open`);
+
+  const orphaned = await wrapper("orphaned");
+  start = Date.now();
+  endTree(orphaned.child, async () => { throw new Error("no taskkill"); }, GRACE);
+  assert.ok(await orphaned.settled, "a killed run fails");
+  const took = Date.now() - start;
+  assert.equal(orphaned.child.signalCode, "SIGTERM", "the root was killed");
+  assert.ok(took >= GRACE - 50, `settled after ${took} ms, before the grace: the orphan held no pipe`);
 });

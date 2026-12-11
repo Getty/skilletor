@@ -17,7 +17,7 @@
 // A cache a killed run was creating, resolve completes before it fetches (k90); in a cache,
 // git never looks for a repository above it, nor takes one an exported GIT_DIR names (k91).
 // What a run killed inside `reset --hard` left in the checkout, no served cache keeps (k92).
-import { execFile } from "node:child_process";
+import { execFile, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, type Dirent } from "node:fs";
 import { join, resolve as resolvePath } from "node:path";
@@ -35,6 +35,17 @@ const DEFAULT_TIMEOUT_MS = 60_000;
 
 /** The stops a process can catch (`STOPS` in state.ts, spec §6.5). */
 const STOPS: readonly string[] = ["SIGTERM", "SIGINT", "SIGHUP"];
+
+/** Windows: the `git` on PATH is Git for Windows' wrapper, which runs the real git as a child of
+ *  its own, tied to it by nothing (git-wrapper.c: CreateProcess, inherited handles, a wait).
+ *  execFile's timeout ends only the wrapper and settles at once: the real git ran on, its
+ *  connection open, and a freed `check` slot let a ninth one start (k302). There a time limit
+ *  ends the whole tree instead (`endTree`). */
+const END_TREE = process.platform === "win32";
+
+/** How long a run whose tree was ended waits for git's output pipes to close before it gives
+ *  up on them (`endTree`). */
+const END_TREE_GRACE_MS = 2_000;
 
 /** Git for Windows installs with core.autocrlf=true: a cache checked out there carried CRLF,
  *  every installed file differed from the same source on Linux, and a project synced on both
@@ -59,6 +70,35 @@ const ORIGIN_REFSPEC = "+refs/heads/*:refs/remotes/origin/*";
  *  that cannot be brought back to its commit. */
 class CacheRejected extends Error {}
 
+/** Ends a git run whose time limit ran out with every process it started, so its connection is
+ *  closed by the time the run fails (k302). `killTree` ends the tree while its root still lives
+ *  to name it (Windows: `taskkill /T`); should it fail, the root at least is killed. The run
+ *  settles once git's output pipes close – the last process holding them is gone – or after
+ *  `graceMs`, when they are given up, so a process that escaped the kill cannot hold it.
+ *  Parameters so a test can drive it where there is no taskkill. */
+export function endTree(
+  child: ChildProcess,
+  killTree: (pid: number) => Promise<void> = taskkillTree,
+  graceMs = END_TREE_GRACE_MS,
+): void {
+  if (child.pid === undefined) return; // never started: its run settles with the spawn error
+  killTree(child.pid).catch(() => {
+    if (child.exitCode === null && child.signalCode === null) child.kill();
+  }).finally(() => {
+    setTimeout(() => { child.stdout?.destroy(); child.stderr?.destroy(); }, graceMs).unref();
+  });
+}
+
+/** `taskkill /T /F`: ends the process and every process below it. By its full path, never
+ *  one PATH or the working directory offers. */
+function taskkillTree(pid: number): Promise<void> {
+  const taskkill = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe");
+  return new Promise((done, fail) => {
+    execFile(taskkill, ["/PID", String(pid), "/T", "/F"], { windowsHide: true, timeout: END_TREE_GRACE_MS },
+      (err) => (err ? fail(err) : done()));
+  });
+}
+
 export class GitSource implements Source {
   private readonly opts: GitSourceOptions;
 
@@ -71,13 +111,15 @@ export class GitSource implements Source {
   }
 
   private run(cwd: string, args: string[], timeoutMs?: number, env: Record<string, string> = {}): Promise<string> {
+    const limit = timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     return new Promise((resolvePromise, reject) => {
-      execFile(
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const child = execFile(
         "git",
         [...CHECKOUT_AS_IS, ...args],
         {
           cwd: cwd || undefined,
-          timeout: timeoutMs ?? this.opts.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+          ...(END_TREE ? {} : { timeout: limit }),
           // In a cache, git takes its `.git` or no repository (k90): one a killed `git init` left
           // unfinished is none to git, which would look further up – `~/.claude` may be a repo.
           // Never one an exported GIT_DIR or GIT_WORK_TREE names (k91).
@@ -86,6 +128,7 @@ export class GitSource implements Source {
           windowsHide: true,
         },
         (err, stdout, stderr) => {
+          clearTimeout(timer);
           // A git ended by a stop, not by our timeout's kill, is this process's stop too (k293): a
           // stop sent to the whole process group reaches git as well, and a git that died first
           // failed the fetch – the sync ended with a warning and 0, not by the signal. Raised here,
@@ -99,6 +142,7 @@ export class GitSource implements Source {
           else resolvePromise(stdout.toString());
         },
       );
+      if (END_TREE && limit > 0) timer = setTimeout(() => endTree(child), limit); // 0: none, as for execFile
     });
   }
 

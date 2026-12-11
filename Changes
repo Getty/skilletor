@@ -1,6 +1,9 @@
 Revision history for skilletor and Skilletor, its Perl distribution
 
 {{$NEXT}}
+  - On Windows, a git source that runs into its time limit ends the real git
+    behind Git for Windows' wrapper as well, so check never has more than 8
+    connections open and no git is left running.
   - A sync stopped by a signal sent to its whole process group ends by the
     signal even when its git dies first, its lock released; a git stopped
     alone (pkill git) ends the sync the same way.
