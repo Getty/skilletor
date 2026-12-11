@@ -13022,6 +13022,8 @@ async function check(given, opts = {}) {
   if (targets.projectUnresolved && scopes.some(([scope]) => scope === "project"))
     out.warnings.push(...targets.warnings);
   const answers = new Map;
+  const ask = limited(CHECK_CONCURRENCY);
+  const asks = [];
   const warned = new Set;
   for (const [scope, scopeCfg] of scopes) {
     if (scope === "project" && targets.projectUnresolved)
@@ -13072,22 +13074,53 @@ async function check(given, opts = {}) {
         const version = checkedVersion(read[name], backend, oldLock, name);
         const asked = JSON.stringify([remote, version ?? null]);
         let answer = answers.get(asked);
-        if (!answer)
-          answers.set(asked, answer = makeBackend(backend, cacheRoot, ctx.timeoutMs).check(version));
-        const changed = await answer;
-        out.sources.push({ name, scope, changed });
-        if (changed)
-          out.changed = true;
+        if (!answer) {
+          answers.set(asked, answer = ask(() => makeBackend(backend, cacheRoot, ctx.timeoutMs).check(version)));
+          answer.catch(() => {});
+        }
+        asks.push({ name, scope, remote, answer });
       } catch (err) {
-        const warning = `source ${name}: ${err.message}`;
-        const once = JSON.stringify([remote ?? null, warning]);
-        if (!warned.has(once))
-          out.warnings.push(warning);
-        warned.add(once);
+        asks.push({ name, scope, remote, error: err });
       }
     }
   }
+  for (const { name, scope, remote, answer, error } of asks) {
+    try {
+      if (!answer)
+        throw error;
+      const changed = await answer;
+      out.sources.push({ name, scope, changed });
+      if (changed)
+        out.changed = true;
+    } catch (err) {
+      const warning = `source ${name}: ${err.message}`;
+      const once = JSON.stringify([remote ?? null, warning]);
+      if (!warned.has(once))
+        out.warnings.push(warning);
+      warned.add(once);
+    }
+  }
   return out;
+}
+var CHECK_CONCURRENCY = 8;
+function limited(max) {
+  let running = 0;
+  const waiting = [];
+  return async (task) => {
+    if (running < max)
+      running++;
+    else
+      await new Promise((go) => waiting.push(go));
+    try {
+      return await task();
+    } finally {
+      const next = waiting.shift();
+      if (next)
+        next();
+      else
+        running--;
+    }
+  };
 }
 var SKILL_GITIGNORE_HASH = hashBuffer(Buffer.from(SKILL_GITIGNORE, "utf8"));
 function scopeDrift(ctx, config, scope, harnesses, lock, servedBy) {

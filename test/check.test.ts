@@ -6,6 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createServer, type AddressInfo } from "node:net";
 import {
   existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
@@ -862,6 +863,70 @@ test("k212: one source name with another remote per scope: check asks and report
     assert.equal(asked.length, 2, asked.join("\n"));
     assert.deepEqual(result.warnings.map((w) => [w.includes(mine.url), w.includes(team.url)]), [[true, false], [false, true]]);
   } finally {
+    e.tmp.cleanup();
+  }
+});
+
+// k302: `check` asks the sources at once, at most CHECK_CONCURRENCY (8) of them (spec §8). Twelve
+// sources whose remote accepts the connection and never answers – a git:// server that hangs, the
+// synced file:// addresses redirected to it by `url.<base>.insteadOf` – plus two that fail at once,
+// declared between them. Asserts: every hanging remote is asked; never more than 8 at once, and
+// 8 are (connections the server holds); the run takes about ceil(12/8) = 2 timeouts – at least 2
+// (the cap holds the rest back), well under the 12 one after another would; and the warnings
+// come in config order, not in the order the asks end (the fast failures end first).
+test("k302: check asks up to 8 sources at once: N hanging remotes cost about ceil(N/8) timeouts, not N", async () => {
+  const e = env();
+  const server = createServer();
+  let open = 0, maxOpen = 0, asked = 0;
+  server.on("connection", (socket) => {
+    asked++;
+    maxOpen = Math.max(maxOpen, ++open);
+    let gone = false;
+    const left = () => { if (!gone) open--; gone = true; };
+    socket.on("error", () => {});
+    socket.on("end", left); // git killed by the timeout; read, or a paused socket never sees it
+    socket.on("close", left);
+    socket.resume();
+  });
+  const savedConfig = ["GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0"].map((k) => [k, process.env[k]] as const);
+  try {
+    mkdirSync(join(e.tmp.dir, "slow"));
+    mkdirSync(join(e.tmp.dir, "fast"));
+    const slow = Array.from({ length: 12 }, (_, i) => `s${String(i).padStart(2, "0")}`);
+    const fast = ["f0", "f1"];
+    const order = [...slow.slice(0, 6), "f0", ...slow.slice(6), "f1"];
+    const repos = new Map(order.map((n) => [n, gitSource(join(e.tmp.dir, fast.includes(n) ? "fast" : "slow"), n, { [`skills/k${n}/SKILL.md`]: SKILL(`k${n}`) })]));
+    e.writeCfg("user", {
+      sources: Object.fromEntries(order.map((n) => [n, { git: repos.get(n)!.url }])),
+      install: { skills: order.map((n) => `k${n}@${n}`) },
+      checkInterval: 0,
+    });
+    const synced = await sync(e.ctx);
+    assert.deepEqual(synced.scopes.flatMap((s) => s.warnings), []);
+    for (const n of fast) renameSync(repos.get(n)!.bare, repos.get(n)!.bare + ".off");
+
+    await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+    const port = (server.address() as AddressInfo).port;
+    process.env.GIT_CONFIG_COUNT = "1";
+    process.env.GIT_CONFIG_KEY_0 = `url.git://127.0.0.1:${port}/.insteadOf`;
+    process.env.GIT_CONFIG_VALUE_0 = pathToFileURL(realpathSync(join(e.tmp.dir, "slow"))).href + "/";
+    const T = 1500;
+    const started = Date.now();
+    const result = await check({ ...e.ctx, timeoutMs: T });
+    const took = Date.now() - started;
+
+    assert.equal(asked, 12);
+    assert.equal(maxOpen, 8);
+    assert.ok(took >= 2 * T - 100, `took ${took} ms, less than two timeouts: the cap did not hold`);
+    assert.ok(took < 6 * T, `took ${took} ms: the sources were not asked at once (12 in turn take ${12 * T} ms)`);
+    assert.deepEqual(result.sources, []);
+    assert.deepEqual(result.warnings.map((w) => /^source (\w+): /.exec(w)?.[1]), order);
+  } finally {
+    for (const [k, v] of savedConfig) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    server.close();
     e.tmp.cleanup();
   }
 });

@@ -1699,7 +1699,11 @@ export async function check(given: EngineContext, opts: CheckOptions = {}): Prom
   if (targets.projectUnresolved && scopes.some(([scope]) => scope === "project")) out.warnings.push(...targets.warnings);
   // A remote is asked once per run (k212): a scope checking a backend another scope checked at
   // the same version takes its answer, and a failure is the remote's, warned about once.
+  // Up to CHECK_CONCURRENCY asks run at once (spec §8, k302); the answers are read in config
+  // order below, so the report and its warnings do not depend on which remote answers first.
   const answers = new Map<string, Promise<boolean>>();
+  const ask = limited(CHECK_CONCURRENCY);
+  const asks: { name: string; scope: ScopeName; remote?: string; answer?: Promise<boolean>; error?: unknown }[] = [];
   const warned = new Set<string>();
 
   for (const [scope, scopeCfg] of scopes) {
@@ -1758,19 +1762,53 @@ export async function check(given: EngineContext, opts: CheckOptions = {}): Prom
         const version = checkedVersion(read[name], backend, oldLock, name);
         const asked = JSON.stringify([remote, version ?? null]);
         let answer = answers.get(asked);
-        if (!answer) answers.set(asked, (answer = makeBackend(backend, cacheRoot, ctx.timeoutMs).check(version)));
-        const changed = await answer;
-        out.sources.push({ name, scope, changed });
-        if (changed) out.changed = true;
+        if (!answer) {
+          answers.set(asked, (answer = ask(() => makeBackend(backend, cacheRoot, ctx.timeoutMs).check(version))));
+          answer.catch(() => {}); // read below, in order; until then not an unhandled rejection
+        }
+        asks.push({ name, scope, remote, answer });
       } catch (err) {
-        const warning = `source ${name}: ${(err as Error).message}`;
-        const once = JSON.stringify([remote ?? null, warning]);
-        if (!warned.has(once)) out.warnings.push(warning);
-        warned.add(once);
+        asks.push({ name, scope, remote, error: err });
       }
     }
   }
+  for (const { name, scope, remote, answer, error } of asks) {
+    try {
+      if (!answer) throw error;
+      const changed = await answer;
+      out.sources.push({ name, scope, changed });
+      if (changed) out.changed = true;
+    } catch (err) {
+      const warning = `source ${name}: ${(err as Error).message}`;
+      const once = JSON.stringify([remote ?? null, warning]);
+      if (!warned.has(once)) out.warnings.push(warning);
+      warned.add(once);
+    }
+  }
   return out;
+}
+
+/** How many sources `check` asks at once (spec §8, k302): N unreachable sources cost about
+ *  ceil(N / 8) network timeouts, not N, without opening a connection per source at once. */
+const CHECK_CONCURRENCY = 8;
+
+/** Runs the tasks it is given with at most `max` of them pending at once; the others wait,
+ *  in the order given, for one to end. */
+function limited(max: number): <T>(task: () => Promise<T>) => Promise<T> {
+  let running = 0;
+  const waiting: (() => void)[] = [];
+  return async (task) => {
+    if (running < max) running++;
+    else await new Promise<void>((go) => waiting.push(go));
+    try {
+      return await task();
+    } finally {
+      // The slot passes straight to the next waiting task, so a new caller cannot take it between.
+      const next = waiting.shift();
+      if (next) next();
+      else running--;
+    }
+  };
 }
 
 /** The hash of skilletor's own skill `.gitignore`, which tells it from one a source ships. */
