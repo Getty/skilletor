@@ -1,0 +1,18 @@
+---
+class: standard
+completed: 2026-12-11T05:14:45Z
+created: 2026-12-06T04:10:17Z
+id: 296
+priority: medium
+started: 2026-12-11T05:14:45Z
+status: done
+title: 'Plugin install: Claude Code runs bun install (37 MB dev packages) when bun
+  is on PATH'
+updated: 2026-12-11T05:14:45Z
+---
+
+Found by the rc.4 worker (agent-developer docs/briefs/skilletor-rc4.report.md): after nunjucks moved to devDependencies the 'needs bun' note is gone, but on a machine with bun on PATH Claude Code still runs bun install in the plugin cache and installs the dev packages (37 MB). Same in rc.3. Options: ship the plugin without bun.lock/devDependencies in the marketplace tree, or accept. Check the other getty-bun plugins (ACK, agent-irc, ruler, loadguard) for the same. agent-developer hub.
+
+Triage 2026-12-10: package.json still has six devDependencies and bun.lock ships in the plugin tree; measured on an rc build, not yet on 0.11.1. Next step: reproduce with the current Claude Code and bun on PATH, then decide between a stripped plugin tree and accepting it; the packaging guidance for every getty-bun plugin is a sibling card for agent-bun-runtime's board.
+
+2026-12-11 05:14 Entscheidung (Hub, 2026-12-11, Getty kann widersprechen): accept. The plugin runs from the bundled dist/skilletor.js and needs none of the devDependencies, so the install costs disk and time once per plugin version, nothing functional, and only when bun is on PATH. A stripped plugin tree needs a separate release tree or branch and a marketplace change (publish gate) for one plugin, while the same applies to every getty-bun plugin; that is packaging guidance for agent-bun-runtime if it ever matters. Card closed as decided; reopen if a measured install on current Claude Code shows a functional problem.
