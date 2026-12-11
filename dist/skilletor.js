@@ -11762,7 +11762,7 @@ function backendLabel(b) {
 function conflictHint(c) {
   if (c.notFile)
     return "is not a file (move or remove it yourself; --force leaves it)";
-  return `already exists (use --force to ${c.replace ? "replace it" : "adopt"})`;
+  return `already exists (use --force to ${c.replace ? "replace it" : "overwrite it with the render"})`;
 }
 function emptyScopeReport(scope) {
   return {
@@ -14378,7 +14378,7 @@ Options:
                         source (repeatable; not with a link into a directory)
   --json                Machine-readable output
                         (sync, check, status, source list, available)
-  --force               sync: adopt foreign files on conflict;
+  --force               sync: overwrite conflicting files with the render;
                         source remove: remove even if items are installed
   --project-dir <dir>   Project root (default: git top level of cwd, else cwd)
   -h, --help            Show this help (anywhere; nothing else runs)

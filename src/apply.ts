@@ -5,7 +5,7 @@
 // deletes items no longer declared. Every path of an item is checked before its
 // first write: a foreign path (present but not in the lock) or a symbolic link at
 // or below the item's own path blocks the whole item – nothing of it is written or
-// removed – unless --force adopts the file, replaces the link or deletes the file
+// removed – unless --force overwrites the file, replaces the link or deletes the file
 // at a claimed path. Nothing is ever written or deleted through such a link; links
 // above the item's path (a linked `skills` dir) are followed. Managed files that
 // drifted from their lock hash are overwritten and reported. An error thrown after the
@@ -46,7 +46,7 @@ export interface PlanItem {
   via?: string[];
   /** Paths the item claims without writing them (an agent's plain file name next to
    *  its `.local.` file, spec §6.3). A file there that the item's lock entry does not
-   *  own is a conflict like any other; with `force` it is deleted instead of adopted. */
+   *  own is a conflict like any other; with `force` it is deleted instead of overwritten. */
   claims?: string[];
   /** A file of the output already on disk with exactly its bytes and executable bit is adopted
    *  rather than a conflict, though the lock does not own it: the item is committed to the
@@ -95,7 +95,7 @@ export interface Conflict {
   key: string;
   path: string;
   /** A claimed path, or a link (or file) where the item needs a directory: `force` deletes
-   *  it rather than adopts. */
+   *  it rather than overwrites it. */
   replace?: true;
   /** A directory (or other non-file) where the item has a file: `force` does not resolve
    *  it – skilletor never deletes a directory tree. */
@@ -257,7 +257,7 @@ function applyPlan(plan: PlanItem[], opts: ApplyOptions, lockPath: string, oldLo
           res.overwritten.push({ key: it.key, path: rel }); // local drift; the bit alone is none
         }
       } else {
-        // Missing, or a link the lock owns (or `force` adopts): the rename replaces the
+        // Missing, or a link the lock owns (or `force` overrides): the rename replaces the
         // link itself, its target stays untouched.
         atomicWrite(abs, buf, executable);
         if (st && locked !== undefined) res.overwritten.push({ key: it.key, path: rel });

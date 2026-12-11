@@ -7,6 +7,9 @@ Revision history for skilletor and Skilletor, its Perl distribution
   - skilletor check and the SessionStart check ask up to 8 sources at once:
     N unreachable sources cost about one timeout per 8, not N; results and
     warnings keep the config's order.
+  - A conflict for a file that differs from the render reads "already
+    exists (use --force to overwrite it with the render)"; adopted names only
+    a file identical to the render. The --force help line says the same.
 
 0.11.3    2026-12-11 04:43:32Z
   - The getty-bun starters come from agent-bun-runtime 0.3.4: a download

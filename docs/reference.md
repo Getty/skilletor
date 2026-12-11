@@ -11,7 +11,7 @@ skilletor install 'skill:perl-*@shared'   # name pattern: every skill whose name
 skilletor install bundle:perl@shared      # a bundle; offers to add sources it needs (terminal only)
 skilletor uninstall <item>... [--project] # [type:]name@source (no type: every list); wildcards, bundle: as written
 skilletor sync | check | status           # --scope user|project|all, --json, --project-dir <dir>
-skilletor sync --force                    # overwrite and adopt unmanaged files reported as conflicts
+skilletor sync --force                    # overwrite files reported as conflicts with the render
 skilletor trust <source>
 ```
 

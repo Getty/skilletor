@@ -31,7 +31,7 @@ Options:
                         source (repeatable; not with a link into a directory)
   --json                Machine-readable output
                         (sync, check, status, source list, available)
-  --force               sync: adopt foreign files on conflict;
+  --force               sync: overwrite conflicting files with the render;
                         source remove: remove even if items are installed
   --project-dir <dir>   Project root (default: git top level of cwd, else cwd)
   -h, --help            Show this help (anywhere; nothing else runs)

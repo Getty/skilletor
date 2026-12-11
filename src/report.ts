@@ -123,10 +123,10 @@ export interface ReportConflict {
 }
 
 /** What a conflict is and what resolves it, the text after its path (spec §6.3):
- *  `skills/foo/SKILL.md already exists (use --force to adopt)`. */
+ *  `skills/foo/SKILL.md already exists (use --force to overwrite it with the render)`. */
 export function conflictHint(c: { replace?: true; notFile?: true }): string {
   if (c.notFile) return "is not a file (move or remove it yourself; --force leaves it)";
-  return `already exists (use --force to ${c.replace ? "replace it" : "adopt"})`;
+  return `already exists (use --force to ${c.replace ? "replace it" : "overwrite it with the render"})`;
 }
 
 export interface SyncReport {

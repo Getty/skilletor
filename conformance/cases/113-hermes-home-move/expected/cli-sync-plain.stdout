@@ -1,2 +1,2 @@
 skilletor: user scope
-  conflict: hermes-b/skills/tidy/SKILL.md already exists (use --force to adopt)
+  conflict: hermes-b/skills/tidy/SKILL.md already exists (use --force to overwrite it with the render)

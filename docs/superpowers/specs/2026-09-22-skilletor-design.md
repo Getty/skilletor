@@ -755,7 +755,7 @@ has recorded the new format, no further sync runs for it.
 
 - If a target path exists that is **not** in the lock (a hand-written skill, a
   manage-skills link), it is never overwritten → conflict in the report; `--force`
-  adopts it. The one exception: an `"into": "plugin"` item (lock key prefix `plugin:`,
+  overwrites it with the render. The one exception: an `"into": "plugin"` item (lock key prefix `plugin:`,
   project scope only, §3) adopts without `--force` a file at one of its exact output paths
   whose bytes – on POSIX, and its executable bit – equal the render, reported `adopted`; a
   link there stays a conflict, and since the lock then owns these committed files, a later
@@ -787,7 +787,7 @@ has recorded the new format, no further sync runs for it.
 - The user's own skills/agents/rules sit untouched next to the managed ones.
 - If a managed file diverges from the lock hash (edited locally), the source wins; the
   report names the overwritten file.
-- Only what is in the lock – or a plain-path file `--force` adopts – is ever deleted.
+- Only what is in the lock – or a plain-path file `--force` replaces – is ever deleted.
 - **One path ignoring case** (k136). A lock key that changes only in case (`Foo@a` →
   `foo@a`, a source renaming `skills/Foo` to `skills/foo`), or a file of an item renamed so,
   finds its new path held by the old spelling on a case-insensitive file system (macOS,
@@ -1359,7 +1359,7 @@ resolves – not the directory of each command it runs.
   `additionalContext` names each on a line of its own, so the model has something to act
   on – an untrusted source with its `skilletor trust` command, an overwritten change and a
   conflict with scope and path, a conflict also with the text report's hint (§6.3):
-  `- conflict in user scope: skills/foo/SKILL.md already exists (use --force to adopt)`.
+  `- conflict in user scope: skills/foo/SKILL.md already exists (use --force to overwrite it with the render)`.
   The pending report `UserPromptSubmit` delivers is the same output. A background sync that
   stops with an error (a write error, §6.6) leaves that error as its report, the line
   `SessionStart` gives; one that timed out on the sync lock leaves none (§6.5) and, like a

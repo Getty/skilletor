@@ -341,7 +341,7 @@ test("k62: a foreign file at an agent's or rule's plain path is a conflict; --fo
   }
 });
 
-test("k62: a hand-written or linked skill of the same name gets no .gitignore; --force adopts it with one", { skip: NO_SYMLINKS }, async () => {
+test("k62: a hand-written or linked skill of the same name gets no .gitignore; --force overwrites it and gives it one", { skip: NO_SYMLINKS }, async () => {
   const e = env();
   try {
     const src = filesSource(e.tmp.dir, "k62g", { "skills/foo/SKILL.md": SKILL_MD, "skills/bar/SKILL.md": SKILL_MD });

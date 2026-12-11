@@ -162,8 +162,8 @@ skilletor source remove getty
 - **One `getty-bun:` line and exit 1.** Offline before the first Bun is installed, or a tool
   the starter needs is missing ([Requirements](docs/install.md#requirements)). Repairing the
   runtime: [The runtime](docs/how-it-works.md#the-runtime).
-- **A conflict.** `skilletor sync --force` overwrites and adopts unmanaged files reported as
-  conflicts ([Git & your own skills](docs/usage.md#git--your-own-skills)).
+- **A conflict.** `skilletor sync --force` overwrites unmanaged files reported as conflicts
+  with the render ([Git & your own skills](docs/usage.md#git--your-own-skills)).
 - **`timed out acquiring sync lock`.** Another skilletor run holds the lock; run the command
   again ([CLI reference](docs/reference.md)).
 

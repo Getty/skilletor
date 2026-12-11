@@ -153,7 +153,7 @@ installed agent `foo` is reported as a conflict (two agents would share the name
 config to commit everything instead (useful only for items without machine-specific
 variables); the file names stay the same.
 
-Took over a file git already tracks (a skill you committed, then adopted with `--force`,
+Took over a file git already tracks (a skill you committed, then overwrote with `--force`,
 or files committed while `"gitignore"` was `false`)? `.gitignore` does not untrack it:
 when sync writes such a file, the report names the item and the command that fixes it,
 e.g. `git rm -r --cached .claude/skills/foo`. skilletor never touches the git index itself.

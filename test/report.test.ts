@@ -109,12 +109,12 @@ test("a created or changed .gitignore block is notable and asks for a commit in 
   assert.equal(both.additionalContext, "- ~/.claude/.gitignore updated — commit it\n- .claude/.gitignore updated — commit it");
 });
 
-test("a plain-path conflict says --force replaces the file; an ordinary one says it adopts", () => {
+test("a plain-path conflict says --force replaces the file; an ordinary one says it overwrites it with the render", () => {
   const s = emptyScopeReport("project");
   s.conflicts = [{ path: "agents/a.md", replace: true }, { path: "skills/x/SKILL.md" }];
   const text = reportText({ scopes: [s] });
   assert.match(text, /^ {2}conflict: agents\/a\.md already exists \(use --force to replace it\)$/m);
-  assert.match(text, /^ {2}conflict: skills\/x\/SKILL\.md already exists \(use --force to adopt\)$/m);
+  assert.match(text, /^ {2}conflict: skills\/x\/SKILL\.md already exists \(use --force to overwrite it with the render\)$/m);
 });
 
 // k71: a directory (or other non-file) where an item has a file is a conflict --force does
@@ -127,11 +127,11 @@ test("a conflict that is not a file says to move or remove it, not --force", () 
   const text = reportText({ scopes: [s] });
   assert.match(text, /^ {2}conflict: skills\/x\/SKILL\.md is not a file \(move or remove it yourself; --force leaves it\)$/m);
   assert.match(text, /^ {2}conflict: agents\/a\.md already exists \(use --force to replace it\)$/m);
-  assert.match(text, /^ {2}conflict: skills\/y\/SKILL\.md already exists \(use --force to adopt\)$/m);
+  assert.match(text, /^ {2}conflict: skills\/y\/SKILL\.md already exists \(use --force to overwrite it with the render\)$/m);
   assert.deepEqual(s.conflicts.map(conflictHint), [
     "is not a file (move or remove it yourself; --force leaves it)",
     "already exists (use --force to replace it)",
-    "already exists (use --force to adopt)",
+    "already exists (use --force to overwrite it with the render)",
   ]);
 });
 
@@ -241,7 +241,7 @@ test("k87: reportText escapes config-, source- and git-derived strings, one line
   assert.doesNotMatch(text, RAW);
   assert.deepEqual(text.split("\n"), [
     "skilletor: project scope",
-    `  conflict: skills/foo/${SHOWN}.md already exists (use --force to adopt)`,
+    `  conflict: skills/foo/${SHOWN}.md already exists (use --force to overwrite it with the render)`,
     `  trust: source "team${SHOWN}" (local /src/${SHOWN}) — run: skilletor trust team${SHOWN}`,
     `  warning: git fetch failed: ${SHOWN}`,
     `skilletor: warning: codex: ${SHOWN}`,

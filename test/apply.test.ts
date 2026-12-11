@@ -134,7 +134,7 @@ test("a foreign (unmanaged) target path is a conflict, left untouched without --
   }
 });
 
-test("--force adopts a foreign path", () => {
+test("--force overwrites a foreign path with the render", () => {
   const tmp = makeTmpDir();
   try {
     mkdirSync(join(tmp.dir, "skills/moo"), { recursive: true });
@@ -492,7 +492,7 @@ test("k67: a partial conflict in a plain directory blocks the whole item; the in
     assert.deepEqual(snapshot(join(tmp.dir, "skills/own")), { "SKILL.md": "MINE" });
     assert.equal("skills/own" in readLock(join(tmp.dir, "skilletor.lock.json")), false);
 
-    // --force adopts the foreign file, writes the rest and removes what the item dropped.
+    // --force overwrites the foreign file, writes the rest and removes what the item dropped.
     apply(next(), { targetDir: tmp.dir, force: true });
     assert.deepEqual(snapshot(join(tmp.dir, "skills/moo")), { "SKILL.md": "S2", "new.md": "N", "ref.md": "R" });
   } finally {

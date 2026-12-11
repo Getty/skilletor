@@ -173,7 +173,7 @@ test("check reports a newly enabled harness even when no source changed", async 
   }
 });
 
-test("a foreign skill in .agents/skills is a conflict, untouched; --force adopts it", async () => {
+test("a foreign skill in .agents/skills is a conflict, untouched; --force overwrites it with the render", async () => {
   const e = env(["codex"]);
   try {
     const src = source(e.tmp.dir, "s", { "skills/foo/SKILL.md": SKILL("foo") });

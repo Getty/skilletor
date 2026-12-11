@@ -83,7 +83,7 @@ test("k72: session-start names each conflict on disk in the context, with path a
     const lines = (out.hookSpecificOutput?.additionalContext ?? "").split("\n").sort();
     assert.deepEqual(lines, [
       "- conflict in user scope: skills/bar/SKILL.md is not a file (move or remove it yourself; --force leaves it)",
-      "- conflict in user scope: skills/foo/SKILL.md already exists (use --force to adopt)",
+      "- conflict in user scope: skills/foo/SKILL.md already exists (use --force to overwrite it with the render)",
     ]);
     assert.equal(readFileSync(join(e.home, ".claude/skills/foo/SKILL.md"), "utf8"), "MINE\n");
     assert.deepEqual(readdirSync(join(e.home, ".claude/skills/bar/SKILL.md")), []);
@@ -114,7 +114,7 @@ test("k72: the pending report names an overwritten local change and a conflict i
       "skilletor synced items:",
       "- skill foo@mine: active now",
       "- overwrote local change in user scope: skills/foo/SKILL.md",
-      "- conflict in user scope: skills/bar/SKILL.md already exists (use --force to adopt)",
+      "- conflict in user scope: skills/bar/SKILL.md already exists (use --force to overwrite it with the render)",
     ]);
   } finally {
     e.cleanup();

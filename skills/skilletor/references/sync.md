@@ -8,7 +8,7 @@ The report line names the path and what resolves it:
 
 | Report line | What `skilletor sync --force` does |
 |---|---|
-| `already exists (use --force to adopt)` | adopts the file (a file not in the lock) |
+| `already exists (use --force to overwrite it with the render)` | overwrites the file with the render (a file not in the lock) |
 | `already exists (use --force to replace it)` | a linked skill directory or item file: replaces the link itself, never its target — nothing is written or deleted through it. The user's own `agents/<name>.md` / `rules/<name>.md` (Codex: `agents/<name>.toml`): **deletes** it, as an agent or rule still claims its plain name |
 | `is not a file (move or remove it yourself; --force leaves it)` | nothing: a directory where the item has a file stays a conflict even with `--force` — move or remove it yourself |
 
@@ -122,7 +122,7 @@ files; they need no skilletor for it.
   lock is not committed, so a fresh checkout has the files without it. There a committed file
   identical to the render (bytes, and on POSIX the executable bit) is adopted into the lock
   and reported `adopted`, no conflict. A committed file that differs — hand-edited, or the
-  source moved on — is a conflict (`already exists (use --force to adopt)`) that blocks the
+  source moved on — is a conflict (`already exists (use --force to overwrite it with the render)`) that blocks the
   item; `sync --force` overwrites it with the render. Once in the lock, a hand edit is
   overwritten at the next sync like any managed file. Edit the source, not the copy.
 - `skilletor uninstall <name>@<source> --project` drops the entry and deletes the copy (an adopted one too); a
