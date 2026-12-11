@@ -1,0 +1,25 @@
+---
+class: standard
+completed: 2026-12-11T06:40:36Z
+created: 2026-12-10T05:36:11Z
+id: 304
+priority: low
+started: 2026-12-11T06:12:44Z
+status: done
+tags:
+- hooks
+- report
+title: Hook report says 'active now' for an updated skill that the same session still
+  serves old
+updated: 2026-12-11T06:40:42Z
+---
+
+Seen during the k303 real-session run (Claude Code 2.1.341, claude -p, Linux): SessionStart updated an already-installed skill and reported it "active now". Claude Code had loaded the skills about 1.3 s before the hook finished rewriting them; its watcher logged "Detected skill change" about 3 s later, yet a Skill call right after returned the OLD body. The next session got the new one. Not an agent-bun-runtime regression. Question: should report.ts ACTIVATION wording for UPDATED (not new) skills under Claude Code say "active from the next session" (or similar), or is a single -p session not representative (interactive sessions may pick up the watcher change)? Next step: reproduce interactively and in -p, then decide the wording; spec section on activation lines.
+
+2026-12-11 05:14 Entscheidung (Hub, 2026-12-11, Getty kann widersprechen): under Claude Code an UPDATED skill reports "active from the next session"; a newly added skill keeps "active now". Reason: the report must not promise more than measured — k303 saw the same session serve the old body after the watcher fired, and nothing measured shows the opposite; the conservative hint is at worst early-cautious, while "active now" is at worst wrong. Small: one condition in report.ts activationOf plus spec §8/§12 lines, tests and conformance — implemented in this round.
+
+2026-12-11 06:35 Implemented: report.ts activationOf(it, updated) – a Claude Code skill in s.updated says UPDATED_SKILL_ACTIVATION 'active from the next session'; added skills stay 'active now'; Codex/Hermes/plugin/agent/rule hints unchanged. Hook context keeps added vs updated through a Set of the scope's updated items. Red->green: new k304 test in test/report.test.ts (text + additionalContext lines, all harnesses); k72 (hooks.test.ts) and the plain-dir sync test (cli.test.ts) expected 'active now' for an updated skill and now expect the new hint. Conformance: only 67-cli-partial sync.stdout changed (~ skills/tool). Spec §8 + §12 (qualification paragraph, table, practical consequence), docs/how-it-works.md, README.md, Changes updated; dist rebuilt.
+
+Ready for review: full suite 1479 pass / 0 fail / 20 environment-gated skips that were already skipped (Windows, real Hermes, SDK-conformance size and CRLF cases); typecheck clean; build + check-dist up to date. Nothing committed. Open: the skilletor-core reference activation.md (.claude/skills) still says skills written mid-session are usable at once without the updated-skill qualification – skill-author lane.
+
+2026-12-11 06:40 Committed as c065462
