@@ -1,0 +1,15 @@
+---
+class: standard
+created: 2026-12-11T07:31:45Z
+id: 308
+priority: low
+status: backlog
+tags:
+- windows
+- git
+title: 'Windows: timed-out git outside GitSource leaves the real git running (probe,
+  gitignore, hooks)'
+updated: 2026-12-11T07:31:45Z
+---
+
+Found while fixing k302. On Windows the git on PATH is the Git for Windows wrapper; execFile timeout kills only the wrapper, the real git runs on. GitSource.run now ends the tree (endTree, taskkill /T). Still affected: src/probe.ts ls-remote for add (5 s, network: a timed-out probe leaves a git connected to the remote), src/gitignore.ts two local git calls (5 s), src/hooks.ts rev-parse --show-toplevel (2 s, local; these finish on their own). Next step: decide whether probe.ts reuses endTree; the local ones probably need nothing.
