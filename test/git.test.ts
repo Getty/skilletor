@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve as resolvePath } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { makeTmpDir, type TmpDir } from "./helpers/tmp.ts";
@@ -513,6 +513,36 @@ test("k118: a transport::address source resolves and checks through git's remote
     assert.ok(calls.length >= 3, calls.join(" | ")); // fetch, two ls-remote
     assert.deepEqual([...new Set(calls)], [address]);
   } finally {
+    restore();
+    tmp.cleanup();
+  }
+});
+
+// k293: a git ended by a stop signal is the process's own stop and raises it – but not the git
+// our own time limit ended, which execFile ends with SIGTERM too. Asserts: a fetch that outlives
+// `timeoutMs` fails the resolve as before, and this process lives on (a raised SIGTERM would end
+// the test run). POSIX: a git wrapper in sh; Windows ends a git without a signal.
+test("k293: a fetch our time limit kills fails the resolve and raises no stop", { skip: process.platform === "win32" && "sh wrapper" }, async () => {
+  const tmp = makeTmpDir();
+  const bin = join(tmp.dir, "bin");
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  assert.doesNotMatch(real, /'/);
+  mkdirSync(bin);
+  writeFileSync(join(bin, "git"), `#!/bin/sh\ncase " $* " in *" fetch "*) exec sleep 10 ;; esac\nexec '${real}' "$@"\n`);
+  chmodSync(join(bin, "git"), 0o755);
+  const restore = prependPath(bin);
+  const stops: string[] = [];
+  const onStop = (signal: string) => stops.push(signal);
+  process.on("SIGTERM", onStop);
+  try {
+    const repo = makeRepo(tmp);
+    repo.commit("hello", "first");
+    await assert.rejects(new GitSource({ url: repo.url, cacheRoot: join(tmp.dir, "cache"), timeoutMs: 300 }).resolve(),
+      /^Error: git source .* failed: git fetch /);
+    await new Promise((r) => setTimeout(r, 100)); // time for a raised signal to arrive
+    assert.deepEqual(stops, [], "no stop raised");
+  } finally {
+    process.removeListener("SIGTERM", onStop);
     restore();
     tmp.cleanup();
   }

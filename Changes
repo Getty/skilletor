@@ -1,6 +1,9 @@
 Revision history for skilletor and Skilletor, its Perl distribution
 
 {{$NEXT}}
+  - A sync stopped by a signal sent to its whole process group ends by the
+    signal even when its git dies first, its lock released; a git stopped
+    alone (pkill git) ends the sync the same way.
 
 0.11.3    2026-12-11 04:43:32Z
   - The getty-bun starters come from agent-bun-runtime 0.3.4: a download

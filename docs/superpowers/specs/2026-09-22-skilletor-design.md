@@ -981,7 +981,11 @@ A holder that is stopped (k251): a stop the process can catch – `SIGTERM`, `SI
 releases every lock it holds (token check, as above), then ends the process by that very
 signal, so whoever stopped it sees nothing different but the lock gone. Claude Code cancels a
 hook at its time limit that way: `SIGTERM` to the hook's process group, `SIGKILL` 1.5 s later
-(read from Claude Code 2.1.328); Ctrl+C sends `SIGINT`, a closed terminal `SIGHUP`. A process
+(read from Claude Code 2.1.328); Ctrl+C sends `SIGINT`, a closed terminal `SIGHUP`. A group stop
+reaches the git a git source runs (§4.4) too, in no fixed order: a git that one of these signals
+ended – not the source's own time limit – counts as the process's own stop and ends it by that
+signal (k293), where a fetch that failed first ended the run with a source warning and 0; so
+does a git stopped alone (`pkill git`). A process
 handles a stop only while it takes or holds a lock – from before its owner record is written,
 so no stop finds the record without the handler – only where the signal would end it – no
 handler of the program's own, not ignored – and only in the process that took the lock, not a

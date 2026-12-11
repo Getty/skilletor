@@ -7,9 +7,9 @@ import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { buildTo } from "../scripts/bundle.mjs";
 import { State } from "../src/state.ts";
 import { claudeOnlyEnv } from "./helpers/harness.ts";
@@ -94,8 +94,8 @@ function ownerRecord(m: Machine): Record<string, unknown> | undefined {
 }
 
 /** Start the CLI as Claude Code starts a hook: a process group of its own. */
-function start(m: Machine, args: string[], input = ""): { child: ChildProcess; exit: Promise<[number | null, NodeJS.Signals | null]>; stdout: () => string } {
-  const child = spawn(process.execPath, [bundle, ...args], { cwd: m.cwd, env: m.env("slow"), detached: true, stdio: ["pipe", "pipe", "pipe"] });
+function start(m: Machine, args: string[], input = "", env = m.env("slow")): { child: ChildProcess; exit: Promise<[number | null, NodeJS.Signals | null]>; stdout: () => string } {
+  const child = spawn(process.execPath, [bundle, ...args], { cwd: m.cwd, env, detached: true, stdio: ["pipe", "pipe", "pipe"] });
   let out = "";
   child.stdout!.setEncoding("utf8").on("data", (s: string) => (out += s));
   child.stderr!.resume();
@@ -114,22 +114,23 @@ function killGroup(child: ChildProcess): void {
 }
 
 /** Start a `sync` (or the args given) and wait until it holds the lock. */
-async function holder(m: Machine, args = ["sync"], input = "") {
-  const run = start(m, args, input);
+async function holder(m: Machine, args = ["sync"], input = "", env = m.env("slow")) {
+  const run = start(m, args, input, env);
   const held = await waitFor(() => ownerRecord(m)?.pid === run.child.pid, 15_000);
   if (!held) killGroup(run.child);
   assert.ok(held, `the ${args.join(" ")} took the lock`);
   return run;
 }
 
-/** Stop the holder with `signal` as a stop of its process group that reaches it first, and wait
- *  for its end. A group stop reaches the holder's git as well, in no order a test can rely on: a
- *  git that dies first fails the fetch, and a holder whose own stop is delivered a few
- *  milliseconds later (seen on macOS under load, k291) has by then released the lock the plain
- *  way and exited 0 – another run than the one these tests assert. So the holder gets the stop
- *  alone, and the rest of its group ends once it is gone. */
+/** Stop the holder's process group with `signal`, as a harness or Ctrl+C does, and wait for its
+ *  end. The stop reaches the holder and its git in no order a test can rely on (k291); either way
+ *  the holder ends by the signal (k293). */
 async function stopped(run: { child: ChildProcess; exit: Promise<[number | null, NodeJS.Signals | null]> }, signal: NodeJS.Signals) {
-  process.kill(run.child.pid!, signal);
+  try {
+    process.kill(-run.child.pid!, signal);
+  } catch {
+    // the group ended before the stop came
+  }
   try {
     return await ended(run);
   } finally {
@@ -158,6 +159,53 @@ for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
       assert.deepEqual({ code, signal: got }, { code: null, signal }, "ended by the signal");
       assert.equal(existsSync(join(m.state, "sync.lock")), false, "the lock released");
       assert.deepEqual(leftovers(m), [], "nothing left beside it");
+    } finally {
+      m.tmp.cleanup();
+    }
+  });
+}
+
+/** The env of a CLI whose git is a wrapper: every git it runs is the real one, except the fetch,
+ *  which writes its pid to the returned file and sleeps a minute in its place – a git whose pid a
+ *  test knows, holding nothing but its own pipes. */
+function slowFetchByPid(m: Machine): { env: NodeJS.ProcessEnv; pidFile: string } {
+  const real = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
+  const bin = join(m.tmp.dir, "bin");
+  const pidFile = join(m.tmp.dir, "fetch.pid");
+  assert.doesNotMatch(real + pidFile, /'/, "paths a single-quoted sh word can carry");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "git"), [
+    "#!/bin/sh",
+    `case " $* " in *" fetch "*) echo $$ > '${pidFile}'; exec sleep 60 ;; esac`,
+    `exec '${real}' "$@"`,
+    "",
+  ].join("\n"));
+  chmodSync(join(bin, "git"), 0o755);
+  return { env: { ...m.env("fast"), PATH: `${bin}${delimiter}${process.env.PATH ?? ""}` }, pidFile };
+}
+
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
+  test(`k293: a sync whose git a group stop by ${signal} reaches first releases the lock and ends by ${signal}`, { skip: POSIX_ONLY }, async () => {
+    // Asserts: the order k291 saw on macOS, made certain – the group stop reaches the holder's git
+    // first and the holder only a lag later (2 s here, 5 ms sufficed there). A git ended by a stop
+    // is the holder's own stop: it gives the lock up and dies of the very signal before its own
+    // arrives, instead of failing the fetch and ending 0 with a source warning; the next run syncs.
+    const m = machine();
+    try {
+      const { env, pidFile } = slowFetchByPid(m);
+      const run = await holder(m, ["sync"], "", env);
+      const fetching = await waitFor(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").endsWith("\n"), 15_000);
+      if (!fetching) killGroup(run.child);
+      assert.ok(fetching, "the fetch started");
+      process.kill(Number(readFileSync(pidFile, "utf8")), signal);
+      await waitFor(() => run.child.exitCode !== null || run.child.signalCode !== null, 2_000);
+      const [code, got] = await stopped(run, signal);
+      assert.deepEqual({ code, signal: got }, { code: null, signal }, "ended by the signal");
+      assert.equal(existsSync(join(m.state, "sync.lock")), false, "the lock released");
+      assert.deepEqual(leftovers(m), [], "nothing left beside it");
+      const next = spawnSync(process.execPath, [bundle, "sync"], { cwd: m.cwd, env: m.env("fast"), encoding: "utf8" });
+      assert.equal(next.status, 0, next.stderr);
+      assert.equal(existsSync(join(m.home, ".claude", "skills", "lint", "SKILL.md")), true, "the next run synced");
     } finally {
       m.tmp.cleanup();
     }

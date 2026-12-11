@@ -9683,6 +9683,7 @@ import { createHash as createHash2 } from "crypto";
 import { existsSync as existsSync5, lstatSync as lstatSync4, mkdirSync as mkdirSync2, readdirSync as readdirSync2, rmSync as rmSync3 } from "fs";
 import { join as join7, resolve as resolvePath2 } from "path";
 var DEFAULT_TIMEOUT_MS = 60000;
+var STOPS = ["SIGTERM", "SIGINT", "SIGHUP"];
 var CHECKOUT_AS_IS = process.platform === "win32" ? ["-c", "core.autocrlf=false", "-c", "core.eol=lf", "-c", "core.longpaths=true"] : [];
 function gitCacheName(url, ref) {
   const identity = ref ? JSON.stringify([url, ref]) : url;
@@ -9710,6 +9711,9 @@ class GitSource {
         maxBuffer: 32 * 1024 * 1024,
         windowsHide: true
       }, (err, stdout, stderr) => {
+        if (err?.signal && !err.killed && STOPS.includes(err.signal) && process.platform !== "win32") {
+          process.kill(process.pid, err.signal);
+        }
         if (err)
           reject(new Error(`git ${args.join(" ")}: ${stderr.toString().trim() || err.message.trim()}`));
         else
@@ -11084,7 +11088,7 @@ var errCode = (err) => err.code;
 var SESSION_CWDS = 256;
 var LOCK = "sync.lock";
 var LEFTOVER2 = `${LOCK}.`;
-var STOPS = ["SIGTERM", "SIGINT", "SIGHUP"];
+var STOPS2 = ["SIGTERM", "SIGINT", "SIGHUP"];
 var held2 = new Set;
 var listening = new Map;
 function setOwn3(record, key, value) {
@@ -11427,7 +11431,7 @@ function acquire(lockDir, ownerFile, token, refreshMs, afterMkdir) {
 function releaseOnStop(release) {
   held2.add(release);
   if (held2.size === 1 && process.platform !== "win32") {
-    for (const signal of STOPS) {
+    for (const signal of STOPS2) {
       if (process.listenerCount(signal) > 0)
         continue;
       const listener = () => stopped(signal);

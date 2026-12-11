@@ -33,6 +33,9 @@ export interface GitSourceOptions {
 
 const DEFAULT_TIMEOUT_MS = 60_000;
 
+/** The stops a process can catch (`STOPS` in state.ts, spec §6.5). */
+const STOPS: readonly string[] = ["SIGTERM", "SIGINT", "SIGHUP"];
+
 /** Git for Windows installs with core.autocrlf=true: a cache checked out there carried CRLF,
  *  every installed file differed from the same source on Linux, and a project synced on both
  *  reported updates on each switch. There the cache holds the repository's bytes, as git gives
@@ -83,6 +86,13 @@ export class GitSource implements Source {
           windowsHide: true,
         },
         (err, stdout, stderr) => {
+          // A git ended by a stop, not by our timeout's kill, is this process's stop too (k293): a
+          // stop sent to the whole process group reaches git as well, and a git that died first
+          // failed the fetch – the sync ended with a warning and 0, not by the signal. Raised here,
+          // it ends this process as the stop itself would, its lock given up first (spec §6.5).
+          if (err?.signal && !err.killed && STOPS.includes(err.signal) && process.platform !== "win32") {
+            process.kill(process.pid, err.signal);
+          }
           // Trimmed: git's stderr, and Node's "Command failed: …" when git wrote none, end in a
           // newline, which a report would show escaped as a stray `\n` (k87).
           if (err) reject(new Error(`git ${args.join(" ")}: ${stderr.toString().trim() || err.message.trim()}`));
