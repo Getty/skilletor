@@ -1,0 +1,28 @@
+---
+claimed_at: 2026-12-11T05:32:22Z
+claimed_by: skilletor-release-manager
+class: standard
+completed: 2026-12-11T05:32:16Z
+created: 2026-12-01T07:40:28Z
+id: 293
+priority: low
+started: 2026-12-11T05:15:00Z
+status: done
+tags:
+- sync
+- signals
+title: Sync stopped by a group signal exits 0 when its git dies first
+updated: 2026-12-11T05:32:22Z
+---
+
+Found in k291 (macOS CI, test/sync-lock-stop.test.ts). A stop sent to the whole process group (a host cancelling a hook, Ctrl+C) also reaches the lock holder's git fetch. If git dies about 5 ms or more before the holder's own listener runs, the fetch fails, the sync ends the ordinary way with a source warning and exit 0 instead of ending by the signal; spec 6.5 says the stopper sees nothing different but the lock gone. Lock and state are safe in both orders. Reproduced on Linux with an injected lag. A fix sits in src/sources/git.ts (treat a git ended by a stop signal, not our own timeout, as our stop) and changes what pkill git does: a design decision. Since k291 the tests signal the holder alone, so the group delivery is untested.
+
+Triage 2026-12-10: unchanged; src/sources/git.ts does not treat a git ended by a stop signal as our own stop. Next step: the maintainer decides whether it should (a design change in sources/git.ts, then a test that stops the whole process group).
+
+2026-12-11 05:13 Getty 2026-12-11: yes — a git ended by a stop signal (not by our own timeout) counts as our own stop; the sync ends by the signal. Test that stops the whole process group.
+
+2026-12-11 05:28 Reproduced deterministically: test/sync-lock-stop.test.ts k293 (one per SIGTERM/SIGINT/SIGHUP) runs the holder with a git wrapper on PATH whose fetch records its pid and sleeps; the group stop reaches that git first and the holder only after a lag (up to 2 s), then the whole group. Red before the fix: holder exited {code: 0, signal: null}. Note: killing git fetch alone is not enough to reproduce with the ext:: fixture - git remote-ext and its sh keep the holder's stderr pipe open, so execFile's callback waits for them; the wrapper's fetch is the process itself. Fix in src/sources/git.ts run(): a git whose execFile error has a stop signal and killed=false (our timeout sets killed=true) raises that signal on this process (POSIX only); withLock's listener releases the lock and ends by the signal, without a lock the default action ends it. Guard test in test/git.test.ts: a fetch our timeoutMs kills still fails the resolve and raises nothing (verified red with the killed check removed). The k251 tests' stopped() now stops the whole group instead of the holder alone.
+
+Done: git ended by SIGTERM/SIGINT/SIGHUP (not our timeout) counts as our own stop - src/sources/git.ts raises it on the process; spec 6.5 sentence; Changes entry under NEXT; dist rebuilt. Verified: bun test sync-lock-stop.test.ts red (3 fail, exit 0) before, 10 pass after (5 repeat runs green); bun run typecheck, bun run test (1477 pass, 20 skip, 0 fail), bun run build, check-dist up to date. Conformance unchanged. Not checked: macOS (CI leg will run the group-stop tests).
+
+2026-12-11 05:32 Committed as 7c89373
