@@ -19,7 +19,8 @@ Fixed by hand? `skilletor sync` installs the item now.
 An explicit entry beats a wildcard or bundle (warning if from another source). Wildcards
 and bundles of one source that overlap install the item once; of different sources, that
 name is skipped with a warning and an installed copy stays. The same wildcard twice in a
-scope is a config error.
+scope is a config error. A source that cannot be resolved (offline, untrusted, broken) keeps
+everything it installed.
 
 ## Partial syncs
 

@@ -7,29 +7,29 @@ description: "skilletor CLI — installs and updates skills, agents and rules fr
 
 ## Running the CLI
 
-- **Claude Code:** the plugin's `bin/` is on the Bash tool's `PATH`; `install.sh`'s `skilletor` also works.
-- **Codex:** no `PATH` entry: `skilletor` on `PATH`, else `<plugin root>/bin/skilletor`, two directories
-  above this SKILL.md (`…/skilletor/<version>/skills/skilletor/SKILL.md` → `…/skilletor/<version>/bin/skilletor`);
+- **Claude Code:** the plugin's `bin/` is on the Bash tool's `PATH`; `install.sh`'s
+  `skilletor` also works.
+- **Codex:** no `PATH` entry: `skilletor` on `PATH`, else `<plugin root>/bin/skilletor`, two
+  directories above this SKILL.md
+  (`…/skilletor/<version>/skills/skilletor/SKILL.md` → `…/skilletor/<version>/bin/skilletor`);
   `<version>` from that listed path, never from memory. Codex runs skilletor's hooks only once
   trusted in `/hooks`, again after an update changes them; until then `sync` by hand.
-- **Runtime:** Bun, pinned in the plugin's getty-bun starters (`bootstrap/getty-bun.*`), installed
-  under `~/.getty` on first use — no Node; a slow first hook after an install or update is
-  that download. Starters: Linux (glibc), macOS, Windows x64; run under real hosts on Linux,
-  on macOS and Windows on CI runners only.
-  A `getty-bun: ` line (the starter's, exit 1), `agent-bun-runtime: HOOK_INPUT_INVALID` (the hook did
-  not run), each platform's limits, the CLI on native Windows: [references/runtime.md](references/runtime.md).
-- **Hermes Agent:** `hermes skilletor <command>` runs the CLI the plugin uses; setup: [references/hermes.md](references/hermes.md).
+- **Runtime:** Bun, pinned in the plugin's getty-bun starters (`bootstrap/getty-bun.*`),
+  installed under `~/.getty` on first use — no Node; a slow first hook after an install or
+  update is that download. A `getty-bun: ` line (the starter's, exit 1),
+  `agent-bun-runtime: HOOK_INPUT_INVALID` (the hook did not run), platforms and their limits,
+  the CLI on native Windows: [references/runtime.md](references/runtime.md).
+- **Hermes Agent:** `hermes skilletor <command>` runs the CLI the plugin uses; setup:
+  [references/hermes.md](references/hermes.md).
 
 ## Do not hand-edit a managed file — change it in the source
 
 Files skilletor owns are **build artifacts**: every `sync` re-renders them from the source
 and overwrites local edits (the report names each). Edit the item **in its source**, commit,
 push, then `sync` — a source pinned to a tag or commit needs its `ref` set to the new one first.
-Sources are git URLs (GitHub: `https://` with a `ref`; else the real remote); a `local` one installs
-uncommitted work. To test unpushed: `"shared": { "local": "~/dev/skills" }` under `sources` in
-`<project>/.claude/skilletor.local.json` (trusted) — it reaches only that project's items, so list
-a user-scope item under `install` there too. Remove it, then `sync` back to git: an untrusted
-project source first asks for `skilletor trust <name>`, and the test copy stays until then.
+Sources are git URLs (GitHub: `https://` with a `ref`; else the real remote). Testing unpushed
+work through a `local` source in `skilletor.local.json`:
+[references/sources.md](references/sources.md) § Testing unpublished work.
 
 | Type (under `~` or the project root) | Claude Code | Codex (`$CODEX_HOME` defaults to `~/.codex`) |
 |---|---|---|
@@ -41,10 +41,11 @@ Hermes Agent gets **skills only**: `<Hermes home>/skills/<name>/` (user), `.herm
 (project; none while `codex` is a target there) — [references/hermes.md](references/hermes.md).
 
 A file is managed when its path is in `<scope>/.claude/skilletor.lock.json` (Codex keys
-`codex:skills/<name>` etc., Hermes `hermes:skills/<name>`, plugin `plugin:skills/<name>`) — check the lock before editing;
-files not in it are yours. In `AGENTS.md` only the block between `<!-- skilletor:begin -->`
-and `<!-- skilletor:end -->` is managed; in a `.gitignore` and the project's `.worktreeinclude`
-only the one between `# >>> skilletor >>>` and `# <<< skilletor <<<`. A conflict blocks the
+`codex:skills/<name>` etc., Hermes `hermes:skills/<name>`, plugin `plugin:skills/<name>`) —
+check the lock before editing; files not in it are yours. In `AGENTS.md` only the block
+between `<!-- skilletor:begin -->` and `<!-- skilletor:end -->` is managed; in a `.gitignore`
+and the project's `.worktreeinclude` only the one between `# >>> skilletor >>>` and
+`# <<< skilletor <<<`. A conflict blocks the
 whole item, and `sync --force` can **delete** the user's own files: read
 [references/sync.md](references/sync.md) before forcing, and when a report shows a conflict,
 a partial item, an overlap or `git rm --cached` warning, or a due `check`.
@@ -65,23 +66,18 @@ skilletor trust <source>                  # confirm a project-declared source (s
 ```
 
 `add`, `install`, `uninstall`, `source remove` edit one `skilletor.json`, then sync; a config
-error there → exit 2, the edit stays saved. `uninstall` or `source remove` of an entry or
-source that config does not declare → exit 1, config untouched even with `--force`; the error
-names what covers it or where else it is declared. `check` writes nothing; non-zero = a sync
-is due. An option the command does not take → exit 2, nothing runs (`--project-dir` goes with
-all); `-h` anywhere only prints usage, `-v` only as first argument.
+error there → exit 2, the edit stays saved. `uninstall`/`source remove` of something config
+does not declare → exit 1, config untouched even with `--force`. `check` writes nothing;
+non-zero = a sync is due. An option the command does not take → exit 2, nothing runs.
 
 ## Sources
 
-Sources use `skills/<name>/`, `agents/<name>.md`, `rules/<name>.md`; Claude plugin repos
-work too (`skilletor add obra/superpowers`, `skilletor add anthropics` → anthropics/skills),
-and a repo's own `.claude/` items (`skilletor add Getty/karr`). Skills anywhere else: `path` on
-the entry (`add <spec> --path <dir>`, repeatable). A GitHub/GitLab/Codeberg/Hugging Face tree link
-(`github.com/o/r/tree/<ref>`, `…/releases/tag/<tag>`) adds the repo pinned to `<ref>`. `add`
-never replaces a source: to pin one already configured, set `ref` in its entry by hand
-(`{ "ref": "v2" }` in `skilletor.local.json` pins a project's source on this machine). Read
-[references/sources.md](references/sources.md) for `add`'s default name, every link form, its
-exit-1 cases, `path`, and the rules for source names and entry fields.
+Layouts: `skills/<name>/`, `agents/<name>.md`, `rules/<name>.md`; Claude plugin repos
+(`skilletor add obra/superpowers`) and a repo's own `.claude/` items (`add Getty/karr`).
+Skills elsewhere: `add <spec> --path <dir>` (repeatable). A GitHub/GitLab/Codeberg/Hugging
+Face tree link adds the repo pinned to `<ref>`. `add` never replaces a source: pin one
+already configured by setting `ref` in its entry by hand. Default name, every link form,
+exit-1 cases, entry fields: [references/sources.md](references/sources.md).
 
 ## Config
 
@@ -89,10 +85,9 @@ The declaring file sets the scope: `~/.claude/skilletor.json` (user, installs un
 `<project>/.claude/skilletor.json` (project, committed), `<project>/.claude/skilletor.local.json`
 (machine-local, not committed; installs like project).
 
-A project with committed `skilletor.json`, Claude among its targets, no `"claudeSettings": false`, and an identifiable, declarable skilletor marketplace may get the plugin requirement in committed `.claude/settings.json` at sync.
-Commit an `… updated — commit it` result with `skilletor.json`; `skilletor.local.json` alone and Codex-only projects do not trigger this.
-Unlike an unresolved project scope, a plugin addition that would change implicit targets skips only settings; items sync normally, and it writes neither `targets` nor provenance. Set explicit project `targets` and sync; it is not `check` drift.
-A worktree move triggers a sync attempt; ambiguous project targets leave that scope untouched — check its move context and targets before a hand `sync` there. Details: [references/sync.md](references/sync.md).
+A committed project `skilletor.json` with Claude as target may add the plugin requirement to
+`.claude/settings.json` at sync (commit it); a worktree move triggers a sync attempt, ambiguous
+project targets leave that scope untouched. Details: [references/sync.md](references/sync.md).
 
 ```json
 {
@@ -107,38 +102,33 @@ A worktree move triggers a sync attempt; ambiguous project targets leave that sc
 ```
 
 - Only `skill`, `agent`, `rule` are installable — never hooks, settings or MCP configs.
-- `{ "skill": "name@source", "into": "plugin" }` ships a skill in this plugin repo: [references/sync.md](references/sync.md).
+- `{ "skill": "name@source", "into": "plugin" }` ships a skill in this plugin repo:
+  [references/sync.md](references/sync.md).
 - `ref` (git) is a plain branch, tag or commit name — omit it, never `""`, for the remote's
   HEAD; `url` is `https://` only. `ref` and `path` merge project < user < local, replaced whole.
 - `gitignore` (default true: commit `skilletor.json` and each `.gitignore` the report names)
   and `checkInterval` (user file only): [references/sync.md](references/sync.md).
-- `targets` (any of `claude`, `codex`, `hermes`) in the user file is the machine allowlist
-  and user-scope set; unset detects Claude/Codex as machine targets (`hermes` still needs explicit user opt-in). Projects
-  use local `targets` > committed `targets` > actual local harness evidence, inside that allowlist.
-  Skilletor-owned generated files and empty settings or settings with only skilletor-generated plugin/marketplace declarations are not evidence. No evidence
-  bootstraps a sole machine target; several stay untouched and warn. Explicit project `targets`
-  can choose both harnesses in a fresh checkout; an invoking hook never changes them. Details: [references/codex.md](references/codex.md).
+- `targets` (any of `claude`, `codex`, `hermes`): user file = machine allowlist and user-scope
+  set; a project's come from local `targets` > committed `targets` > local harness evidence,
+  inside that allowlist. Detection, evidence, fresh checkouts:
+  [references/codex.md](references/codex.md) § Which harnesses.
 
 ### Wildcards and name patterns — `*@source`, `perl-*@source`
 
 `"rules": ["*@shared"]` (or `"rule:*@shared"`) declares every rule the source offers; `*`
 matches anywhere in the name (`"skills": ["perl-*@shared"]`, `"rule:*-style@shared"`),
-re-expanded on every sync. A pattern matching nothing warns; a bare `*` stays silent. An
-explicit entry beats a wildcard (warning if from another source). A source that can't be
-resolved (offline, untrusted, broken) keeps everything it installed.
+re-expanded on every sync. A pattern matching nothing warns; a bare `*` stays silent.
 
 An item installed by a wildcard or bundle can't be uninstalled by name: uninstall
 `type:*@source` / `bundle:name@source`, or gate the item via vars (empty render → skipped).
 
 ## Bundles — `install.bundles`
 
-A source's `bundles/<name>.yaml` (or `.yml`) names a set of items; a config declares it
-once. Vars: `source defaults < bundle < user < project < local`. A bundle naming another
-source's items (`name@<address>`): `install bundle:` offers to add it (no TTY: exit 1,
-prints `skilletor add …`); **`sync` and hooks never add sources** — they warn and skip those
-items. Put an agent and the skills its `skills:` list names in one bundle (a user agent
-never sees project skills). Read [references/bundles.md](references/bundles.md) before
-writing one, and on a bundle error or a `skills not installed` warning.
+A source's `bundles/<name>.yaml` names a set of items; a config declares it once. A bundle
+naming another source's items: `install bundle:` offers to add it; **`sync` and hooks never
+add sources** — they warn and skip those items. Put an agent and the skills its `skills:`
+list names in one bundle (a user agent never sees project skills). Vars order, other
+sources, errors: [references/bundles.md](references/bundles.md) — read before writing one.
 
 ## Templates
 

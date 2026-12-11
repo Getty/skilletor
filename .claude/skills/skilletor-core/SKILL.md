@@ -32,9 +32,9 @@ fsutil.ts     hash, atomicWrite, innerSegments        gitenv.ts    gitEnv(): the
 claudesettings.ts  plan the project settings.json plugin requirement (§6.8); engine writes
 ```
 
-- `sources/*` knows nothing about templating; `render` nothing about the
-  target filesystem; `apply` nothing about sources. A change that makes one of
-  them import the other is a design change — file a ticket, don't sneak it in.
+- `sources/*` knows nothing about templating; `render` nothing about the target filesystem;
+  `apply` nothing about sources. A change that makes one of them import the other is a
+  design change — file a ticket, don't sneak it in.
 - Every git run is `execFile*` (no shell) with `env: gitEnv()` — never `{...process.env}`:
   an exported `GIT_DIR` (a git hook, `rebase -x`) would aim a cache's `reset --hard` at
   that repository. A user's address or ref goes after `--`.
@@ -47,9 +47,9 @@ claudesettings.ts  plan the project settings.json plugin requirement (§6.8); en
   `config.ts`, read [references/sources.md](references/sources.md).
 - `agent-skills.ts` reads installed agent files (never renders) — a warning source, not a
   pipeline stage; it must not block a sync.
-- `apply` knows nothing about harnesses: it gets a lock key → root function.
-  Per-harness knowledge lives in `LAYOUTS` (`targets.ts`); output conversion
-  (`convert.ts`) runs in the engine between render and apply.
+- `apply` knows nothing about harnesses: it gets a lock key → root function. Per-harness
+  knowledge lives in `LAYOUTS` (`targets.ts`); output conversion (`convert.ts`) runs in the
+  engine between render and apply.
 
 ## Invariants that must survive any change
 
@@ -60,15 +60,16 @@ claudesettings.ts  plan the project settings.json plugin requirement (§6.8); en
   bumps `RENDER_FORMAT` (`engine.ts`), or earlier installs wait for a source to move.
   A change to what a url cache tree holds bumps `URL_CACHE_FORMAT` (`sources/url.ts`).
 - **The lock is the ownership boundary.** One lock per scope, always
-  `<scope>/.claude/skilletor.lock.json`, for every harness. Claude keys stay
-  unprefixed (`skills/foo`); the others carry their harness (`codex:skills/foo`,
-  `hermes:…`; an `"into": "plugin"` entry `plugin:skills/foo`), paths relative to that key's root. Only paths in the lock are ever
-  overwritten or deleted; entries with an unknown prefix are kept untouched. A path on disk that is not in the lock
-  is a conflict (reported, untouched; `--force` overwrites it with the render and adopts it) —
-  except `adoptIdentical` (`plugin:` entries, project scope): an unlocked file at an exact output path whose bytes
-  (POSIX: and executable bit) equal the render is adopted without `--force`, reported `adopted`;
-  a link stays a conflict, and a later `uninstall` deletes those committed files. A managed file that
-  diverged from its lock hash is overwritten and named in the report.
+  `<scope>/.claude/skilletor.lock.json`, for every harness. Claude keys stay unprefixed
+  (`skills/foo`); the others carry their harness (`codex:skills/foo`, `hermes:…`; an
+  `"into": "plugin"` entry `plugin:skills/foo`), paths relative to that key's root. Only
+  paths in the lock are ever overwritten or deleted; entries with an unknown prefix are kept
+  untouched. A path on disk that is not in the lock is a conflict (reported, untouched;
+  `--force` overwrites it with the render and adopts it) — except `adoptIdentical`
+  (`plugin:` entries, project scope): an unlocked file at an exact output path whose bytes
+  (POSIX: and executable bit) equal the render is adopted without `--force`, reported
+  `adopted`; a link stays a conflict, and a later `uninstall` deletes those committed files.
+  A managed file that diverged from its lock hash is overwritten and named in the report.
 - **Codex rules: the rules file is owned, `AGENTS.md` is shared.** Rules are
   `block: true` lock entries keyed on `skilletor-rules.md`; `apply` never touches disk
   for them — the engine rebuilds the whole rules file from the new lock. The Codex
@@ -79,21 +80,20 @@ claudesettings.ts  plan the project settings.json plugin requirement (§6.8); en
 - **Installable types are exactly** `skill`, `agent`, `rule` (`ITEM_TYPES` in
   `config.ts`); where each lands is `LAYOUTS[harness].roots[type]` per scope.
   Hooks and MCP configs are never synced; settings only as the next bullet says.
-- **`.claude/settings.json` is add-only, project scope only** (spec §6.8). A project
-  sync with a committed `skilletor.json`, `claude` targeted and `claudeSettings` not
-  `false` adds `skilletor@<m>` to `enabledPlugins` and every marketplace an enabled entry
-  needs to `extraKnownMarketplaces`; no existing key changes (a `false` stays). Never
-  `~/.claude/settings.json` or `settings.local.json`. `<m>` and its source are read, never
-  written, from `<home>/.claude/plugins/`; a non-remote source (directory, file, local git
-  path) never enters the committed file — a warning. Its virtual result must preserve implicit project targets; if not, this skips only settings (unlike an unresolved project scope) while items sync normally, with a warning to set explicit project `targets` then sync; neither targets nor provenance are written.
-  Only an actionable plan with `SettingsPlan.next` is `check` layout drift (`layout:claude-settings`); warning-only and target-preservation-guarded plans are not.
+- **`.claude/settings.json` is add-only, project scope only** (spec §6.8): a project sync
+  adds `skilletor@<m>` to `enabledPlugins` and the marketplaces it needs to
+  `extraKnownMarketplaces`; no existing key changes, never `~/.claude/settings.json` or
+  `settings.local.json`. Only an actionable plan with `SettingsPlan.next` is `check` drift
+  (`layout:claude-settings`). Conditions, skips, warnings:
+  `skills/skilletor/references/sync.md` § Sharing a project.
 - **Item names ignore case** on every platform (one directory on macOS/Windows): a new
   comparison or map key of item names goes through `nameKey()` (`config.ts`).
-- **Targets:** machine set = user `targets` ?? detected markers (empty → config error, nothing touched); it is the user-scope set and a project allowlist, not every project's targets.
-  Project order is local explicit `targets` > committed explicit `targets` > genuine local harness evidence, intersected with it. Skilletor-generated output, empty settings, and settings with only skilletor-generated plugin/marketplace declarations are never evidence.
-  No evidence bootstraps a sole machine target; with several, leave project output unchanged and warn for explicit project `targets`. Explicit project targets, including a deliberate dual-harness list, decide fresh checkouts.
-  Hook event and invoking harness never affect selection. Only Claude and Codex have machine-detection markers; Hermes (skills only, spec `2026-10-04-hermes-target-design.md`) needs user-level explicit opt-in, then genuine project `.hermes` evidence may select it.
-  Its home is `$HERMES_HOME` else `defaultHermesHome()` (`targets.ts`; `%LOCALAPPDATA%\hermes` on Windows). Every item renders once per active target with `harness` in the context; empty render skips per target.
+- **Targets:** machine set = user `targets` ?? detected markers (empty → config error); a
+  project's come from local > committed `targets` > genuine harness evidence, inside it.
+  Hook event and invoking harness never affect selection. Detail:
+  `skills/skilletor/references/codex.md` § Which harnesses. Hermes (skills only) needs user
+  opt-in; its home is `$HERMES_HOME` else `defaultHermesHome()` (`targets.ts`). Every item
+  renders once per active target with `harness` in the context; empty render skips per target.
 - **Managed blocks follow the layout, never items or targets.** The `.gitignore` blocks
   and the project's `.worktreeinclude` block (`worktreeIncludeEntries`, `engine.ts`) list
   every harness's roots, so committed files agree across machines; a `.worktreeinclude`
@@ -106,42 +106,32 @@ claudesettings.ts  plan the project settings.json plugin requirement (§6.8); en
   a sync rewrites a file whose bit is wrong. Context has no `env.*`. An undefined
   variable is an error, and a template error leaves that item at its old state.
 - **Trust:** a source declared only in a project config is not fetched until
-  `skilletor trust <name>`; a changed URL lapses trust.
-- **Security:** item names, tar entries, includes and a source's `path` cannot escape
-  source or target root; symlinks in sources are rejected; `url` sources are HTTPS-only.
+  `skilletor trust <name>`; a changed URL lapses trust. **Security:** item names, tar
+  entries, includes and a source's `path` cannot escape source or target root; symlinks in
+  sources are rejected; `url` sources are HTTPS-only.
 - **A hook never disturbs the session:** every path in `hooks.ts` catches and surfaces
   problems as one warning line, exit 0. Offline → cache + warning. `claude-code`/`codex` I/O
   is `main()` of `@getty/agent-bun-runtime` (`runHostHook`, `cli.ts`; `hookEffects`,
   `HOST_EVENTS` in `hooks.ts`): a stdin that is not the host's payload for the line's event
   runs no hook — exit 0, empty stdout, one `agent-bun-runtime: HOOK_INPUT_INVALID: …` stderr
   line. Hermes, `__sync-background`, unknown events, `cwd-changed codex`: skilletor's own I/O.
-- **Config default vs. fallback:** `checkInterval` defaults to 1800 s in
-  `config.ts`; the `DEFAULT_INTERVAL` in `hooks.ts` is only the fallback when the
-  config cannot be loaded. `<= 0` disables the in-session check.
-
-## Activation facts (measured in the spike, spec §12)
-
-Claude Code: skills written mid-session are usable at once; agents and rules are
-read at session start or `/reload-plugins` and take effect from the **next**
-prompt. Codex (lists a skill written mid-session from the next session) and Hermes
-(skill index built before the sync) report every item "active from the next … session".
-`report.ts` `ACTIVATION` / `HARNESS_ACTIVATION` state this — keep the wording honest
-when adding item types, harnesses or changing the report.
+- **Config default vs. fallback:** `checkInterval` defaults to 1800 s in `config.ts`;
+  `DEFAULT_INTERVAL` in `hooks.ts` is only the fallback when the config cannot be loaded.
+  `<= 0` disables the in-session check.
 
 ## Code conventions
 
-- **Runtime is Bun, pinned** in `package.json` `gettyBun.bunVersion`; no Node, no npm.
-  `bun run test` is the check that counts; mocking builtins: `skilletor-rules.md` Hazards.
-- **Startup goes through the getty-bun starters** (`bootstrap/getty-bun.{sh,ps1,cmd}`). The
-  lines: `hooks/hooks.json` (Claude Code dot-sources the `.cmd` polyglot — one line for sh,
-  Git Bash and PowerShell), `hooks/codex-hooks.json` and the Hermes adapter (`.sh`, on Windows
-  `.ps1`), each ending `hook <event> <host>` (host positional; `--harness` is the deprecated
-  spelling); `bin/skilletor` wraps the `.sh`. Their exit 1 before skilletor runs: `skilletor-rules.md` Hazards.
+- **Startup goes through the getty-bun starters** (`bootstrap/getty-bun.{sh,ps1,cmd}`): hook
+  lines in `hooks/hooks.json` (the `.cmd` polyglot, one line for sh, Git Bash and PowerShell),
+  `hooks/codex-hooks.json` and the Hermes adapter, each ending `hook <event> <host>` (host
+  positional; `--harness` is deprecated); `bin/skilletor` wraps the `.sh`. Their exit 1 before
+  skilletor runs: `skilletor-rules.md` Hazards.
+- When a written item becomes active per harness (`report.ts` `ACTIVATION` wording):
+  [references/activation.md](references/activation.md).
 - `dist/` bundles two packages, both `devDependencies`: Nunjucks and the hook SDK
   `@getty/agent-bun-runtime` (pinned exactly); adding another is a design decision. No
   `dependencies`, `optionalDependencies`, `peerDependencies`, `workspaces`: with any, Claude Code
   reports "needs bun" for the cached plugin where bun is missing (`test/manifest.test.ts`).
-- Public artifacts (code, comments, docs, README, this skill) are English.
 
 ## Verify — every code change
 
@@ -151,30 +141,13 @@ bun test --preload ./test/setup.ts ./test/<file>.test.ts             # one file;
 bun run build && bun run check-dist   # dist/skilletor.js is committed; check-dist rebuilds and byte-compares, refuses a Bun other than the pin
 ```
 
-- **`dist/` ships.** Any `src/` change without `bun run build` fails CI's
-  `check-dist`. Commit `dist/skilletor.js` with the source change.
-- **The starters are rendered** (`skills/getty-bun-install/`, `"into": "plugin"`) and copied
-  to `bootstrap/`; re-render (fresh clone: `skilletor trust agent-bun-runtime`, then
-  `skilletor sync --scope project`), copy and Bun bump steps: `skilletor-rules.md` Hazards.
-- Test git fixtures use `git init -b main` (the default branch name is not
-  portable). Path comparisons go through `realpathSync` (macOS `/var` →
-  `/private/var`). Several tests create symlinks. CI: SimpiCI runs `.cicd/` (suite,
-  `check-starters`; image `oven/bun:<pin>`) on every push; `.github/workflows/ci.yml`
-  (pushed from the maintainer's side) runs Ubuntu, Windows and macOS; its matrix says which
-  legs are required (`advisory: true` → `continue-on-error`, may be red). On Windows `test/windows-starter.test.ts` runs the Codex `commandWindows`
-  lines, the Hermes adapter and Claude Code's hook lines (PowerShell, Git Bash) against a ready
-  slot; the sh tests (`test/launcher.test.ts`) skip there. A spawned CLI's env comes from `homeEnv()` (`test/helpers/harness.ts`): on Windows the home is
-  `USERPROFILE`, and `LOCALAPPDATA` holds Hermes' default home — `HOME` alone leaks.
-- **A CLI run from the checkout acts on the real `~/.claude/`, `~/.agents/`, Codex
-  home, `~/.getty` and this repo's real `.claude/skilletor.json`.** Before a hand test, a hook
-  drive or a live Claude Code check, read [references/hand-tests.md](references/hand-tests.md).
+- **A CLI run from the checkout acts on the real `~/.claude/`, `~/.agents/`, Codex home,
+  `~/.getty` and this repo's real `.claude/skilletor.json`.** Before a hand test, a hook
+  drive or a live Claude Code check, and for test fixtures and CI legs, read
+  [references/hand-tests.md](references/hand-tests.md).
 
 ## Release surface (audit, never perform)
 
-`package.json`, `.codex-plugin/plugin.json` and `hermes/skilletor/plugin.yaml` carry the
-same version (tests enforce it); `package.json` `gettyBun.bunVersion` equals
-`.claude/skilletor.json` `vars.bun_version` and the starters' pin; `.claude-plugin/plugin.json` carries none, Claude Code
-takes the plugin version from the commit; a tag `vX.Y.Z` matches the three; `docs/reference.md` and `skills/skilletor/SKILL.md` restate the
-CLI reference and must match `src/cli.ts` usage text. Steps and the marketplace
-entry: `docs/release.md`. Tagging, pushing and marketplace edits are the
-maintainer's, on explicit go-ahead only.
+A change to the usage text in `src/cli.ts` updates `docs/reference.md` and
+`skills/skilletor/SKILL.md` in the same change. Versions and pins: the release audit,
+`docs/release.md`. Tagging, pushing and marketplace edits wait for the maintainer's go-ahead.

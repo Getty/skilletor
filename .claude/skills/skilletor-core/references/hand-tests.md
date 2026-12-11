@@ -55,3 +55,18 @@
   `SKILLETOR_HERMES_INSTALL=1` (network, ~100 s). By hand, `hermes plugins install`
   gets a throwaway `HERMES_HOME` **and** `HOME`: the first install downloads Hermes'
   plugin runtime (~450 MB) into the home.
+
+## Writing tests, CI legs
+
+- Test git fixtures use `git init -b main` (the default branch name is not portable). Path
+  comparisons go through `realpathSync` (macOS `/var` → `/private/var`). Several tests create
+  symlinks.
+- CI: SimpiCI runs `.cicd/` (suite, `check-starters`; image `oven/bun:<pin>`) on every push;
+  `.github/workflows/ci.yml` (pushed from the maintainer's side) runs Ubuntu, Windows and
+  macOS; its matrix says which legs are required (`advisory: true` → `continue-on-error`, may
+  be red).
+- On Windows `test/windows-starter.test.ts` runs the Codex `commandWindows` lines, the Hermes
+  adapter and Claude Code's hook lines (PowerShell, Git Bash) against a ready slot; the sh
+  tests (`test/launcher.test.ts`) skip there.
+- A spawned CLI's env comes from `homeEnv()` (`test/helpers/harness.ts`): on Windows the home
+  is `USERPROFILE`, and `LOCALAPPDATA` holds Hermes' default home — `HOME` alone leaks.

@@ -57,6 +57,20 @@ directory: exit 1, nothing changed. An entry kept by `add` must name the same di
 for Claude Code and Codex: under target `hermes` its skills collide with Hermes' own copies
 and none loads.)
 
+## Testing unpublished work — `local`
+
+A `local` source installs uncommitted work, so it is no standing source. To try an unpushed
+change, point the source at the checkout in `<project>/.claude/skilletor.local.json`
+(machine-local, trusted):
+
+```json
+{ "sources": { "shared": { "local": "~/dev/skills" } } }
+```
+
+It reaches only that project's items: list a user-scope item under `install` there too.
+Afterwards remove the entry and `sync` back to git; an untrusted project source first asks
+for `skilletor trust <name>`, and the test copy stays until then.
+
 ## Source entry fields
 
 - A source name (its key) is ASCII letters, digits, `.`, `_`, `-`, starting with a letter or

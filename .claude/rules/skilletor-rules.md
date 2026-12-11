@@ -16,8 +16,8 @@ code, comments, docs, skills — are English. Read first: exports, immediate cal
 
 | Task | Agent |
 |---|---|
-| Implement / refactor / debug `src/`, `test/`, hooks, build, plugin wiring | `skilletor-worker` (default) |
-| Judge quality or strength of a skill, agent, rule, source or eval result | `skilletor-skill-auditor` |
+| Implement, refactor, debug `src/`, `test/`, hooks, build | `skilletor-worker` (default) |
+| Judge quality or strength of a skill, agent, rule, source, eval | `skilletor-skill-auditor` |
 | Write, rework, shrink or merge a SKILL.md, agent, rule or `.njk` item | `skilletor-skill-author` |
 | Commits, `Changes`, card → done, pre-release audit | `skilletor-release-manager` |
 | Read-only research, audit, gap analysis | `skilletor-worker` ("read-only, change nothing") |
@@ -30,7 +30,8 @@ plugin manifests, and the text of any skill, agent or rule file (this repo's `.c
 ## Release
 
 `bun run test`, `bun run build`, `bun run check-dist` are fine anytime. Any edit to
-the marketplace repository (`https://github.com/Getty/marketplace.git`) is under the publish gate too, like `git tag`, a push and `gh release`.
+the marketplace repository (`https://github.com/Getty/marketplace.git`) is under the publish
+gate too, like `git tag`, a push and `gh release`.
 CI: SimpiCI runs `.cicd/` (suite and `check-starters`, image `oven/bun:<pin>`) on every push;
 `.github/` changes are pushed from the maintainer's side, never with the deploy key.
 
@@ -44,13 +45,15 @@ CI: SimpiCI runs `.cicd/` (suite and `check-starters`, image `oven/bun:<pin>`) o
 - **`bootstrap/` and `skills/getty-bun-install/` are rendered, never hand-edited** — a starter
   bug is a ticket on agent-bun-runtime's board. Re-render (`skilletor trust agent-bun-runtime`,
   then `skilletor sync --scope project`), copy
-  `skills/getty-bun-install/bootstrap/*` to `bootstrap/`, then `bun run check-starters` must pass. It writes the project's `.claude/`: run it in a fresh
-  clone or let SimpiCI run it, never in a working checkout.
+  `skills/getty-bun-install/bootstrap/*` to `bootstrap/`, then `bun run check-starters` must
+  pass. It writes the project's `.claude/`: run it in a fresh clone or let SimpiCI run it,
+  never in a working checkout.
 - **A Bun bump is one commit:** `.claude/skilletor.json` `vars.bun_version`, `package.json`
-  `gettyBun.bunVersion`, the version in `docs/install.md` (Status), renamed `.cicd/` job files (the image tag is
-  in the name), re-render, copy (`getty-bun.sh`, `.ps1`, `.cmd`), rebuilt `dist/`. A Bun missing from the version table of the
-  pinned agent-bun-runtime release also moves that source's `ref` in `.claude/skilletor.json` —
-  else the render fails with `vars_bun_version_is_missing_or_not_in_the_getty_bun_install_version_table`.
+  `gettyBun.bunVersion`, the version in `docs/install.md` (Status), renamed `.cicd/` job
+  files (the image tag is in the name), re-render, copy (`getty-bun.sh`, `.ps1`, `.cmd`),
+  rebuilt `dist/`. A Bun missing from the version table of the pinned agent-bun-runtime
+  release also moves that source's `ref` in `.claude/skilletor.json` — else the render fails with
+  `vars_bun_version_is_missing_or_not_in_the_getty_bun_install_version_table`
 - **The starter exits 1** (one `getty-bun:` line) when the pinned Bun is missing and cannot be
   fetched; so do Claude Code's hook lines (the `getty-bun.cmd` polyglot) where `/bin/sh` is dash
   and `bash`, `xargs` or `/proc` is missing. The hook's "always exit 0" holds only once
