@@ -51,7 +51,7 @@ root>\bootstrap\getty-bun.ps1" run dist/skilletor.js sync` (options pass in the 
 
 What is released, what is switched on, and what is tested where:
 
-- **Released.** The README and these pages describe 0.11.2 (tag `v0.11.2`). Getty's marketplace `getty`
+- **Released.** The README and these pages describe 0.11.3 (tag `v0.11.3`). Getty's marketplace `getty`
   pins each plugin to its release tag, so Claude Code and Codex install that release, not
   whatever is on `main`. The Hermes plugin is the exception: `hermes plugins install` takes
   `main` ([The plugin under Hermes](hermes.md#the-plugin-under-hermes)).
