@@ -1349,11 +1349,12 @@ resolves – not the directory of each command it runs.
 
 - With no change and no source awaiting trust, the plugin is silent.
 - With a change: one `systemMessage` line for the user, a terse `additionalContext` for
-  the model, per item with an activation hint per the spike (section 12): `skill` →
-  "active now"; `agent` and `rule` → "active after `/reload-plugins` or restart". The
-  `SessionStart` hook thus makes freshly pulled skills usable immediately, while freshly
-  pulled agents/rules become active only in the next session or after `/reload-plugins`
-  – the report states this per item.
+  the model, per item with an activation hint per the spike (section 12): a new `skill` →
+  "active now", an updated one → "active from the next session" (k304: in k303 the same
+  session served the old body); `agent` and `rule` → "active after `/reload-plugins` or
+  restart". The `SessionStart` hook thus makes freshly pulled skills usable immediately,
+  while an updated skill and freshly pulled agents/rules become active only in the next
+  session (agents/rules also after `/reload-plugins`) – the report states this per item.
 - Warnings (untrusted source, overwritten change, conflict, template error, offline) run
   as a single line over the same channel: the `systemMessage` counts them, and the
   `additionalContext` names each on a line of its own, so the model has something to act
@@ -1507,19 +1508,28 @@ are cached at session start / at the last `/reload-plugins`; an agent/rule file 
 mid-session does **not** take effect on its own, only after `/reload-plugins` (or
 restart), and then from the **next** prompt.
 
+**Qualification (k303, k304):** the spike measured *new* skills. In a real session (k303,
+Claude Code 2.1.341, `claude -p`, Linux) a skill the `SessionStart` hook *updated* – the
+session had loaded it about 1.3 s before the rewrite – still came with its old body from a
+Skill call after Claude Code's watcher had logged the change; the next session had the new
+body. Nothing measured shows the same session picking up the update, so an updated skill is
+reported active from the next session.
+
 **Activation hints derived for §8:**
 
 | Item type | Hint |
 |---|---|
-| `skill` | "active now" |
+| `skill`, new | "active now" |
+| `skill`, updated | "active from the next session" (k304) |
 | `agent` | "active after `/reload-plugins` or restart" |
 | `rule`  | "active after `/reload-plugins` or restart" (paths rules additionally only when a matching file is in context) |
 
 Practical consequence for the plugin: the `SessionStart` hook that pulls new items makes
-**skills usable immediately**; newly pulled **agents/rules** are not loaded in the *same*
-session (the hook writes them only after the start scan already ran) and become active in
-the **next** session or after `/reload-plugins`. The report must state this honestly per
-item.
+**new skills usable immediately**; an **updated skill** may keep its old body in that session
+and is reported active from the next one (k304); newly pulled **agents/rules** are not loaded
+in the *same* session (the hook writes them only after the start scan already ran) and become
+active in the **next** session or after `/reload-plugins`. The report must state this honestly
+per item.
 
 ## 13. Non-goals (for now)
 

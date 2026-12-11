@@ -1,7 +1,8 @@
 // Turn a sync result into text (human), JSON, and hook output (spec §8).
 //
-// Per-item activation hints come from the spike (design §12): skills are active
-// immediately; agents and rules need /reload-plugins or a restart. Codex items
+// Per-item activation hints come from the spike (design §12): a new skill is active
+// immediately, an updated one from the next session (k304); agents and rules need
+// /reload-plugins or a restart. Codex items
 // (lock key `codex:…`, spec §14.4) carry their own, unmeasured-so-conservative hint,
 // Hermes items (`hermes:…`, spec §16.2) theirs.
 import type { BackendKind, Harness, ItemType } from "./config.ts";
@@ -13,6 +14,10 @@ export const ACTIVATION: Record<ItemType, string> = {
   agent: "active after /reload-plugins or restart",
   rule: "active after /reload-plugins or restart",
 };
+
+/** Claude Code, an updated skill: a real session (k303) served the old body for the rest of
+ *  the session after the hook rewrote it, so the report promises the next session (k304). */
+export const UPDATED_SKILL_ACTIVATION = "active from the next session";
 
 /** Codex: every item type, unmeasured, so conservatively the next session (spec §14.4). */
 export const CODEX_ACTIVATION = "active from the next Codex session";
@@ -30,10 +35,11 @@ export const PLUGIN_ACTIVATION = "a file of the plugin: commit it";
 /** An adopted plugin item (k286): the files were there already, the lock owns them now. */
 export const ADOPTED = "adopted: already on disk as rendered";
 
-function activationOf(it: ItemChange): string {
+function activationOf(it: ItemChange, updated: boolean): string {
   if (isPluginKey(it.key)) return PLUGIN_ACTIVATION;
   const harness = parseLockKey(it.key).harness;
-  return (harness && HARNESS_ACTIVATION[harness]) ?? ACTIVATION[it.type];
+  return (harness && HARNESS_ACTIVATION[harness]) ??
+    (updated && it.type === "skill" ? UPDATED_SKILL_ACTIVATION : ACTIVATION[it.type]);
 }
 
 export interface ItemChange {
@@ -183,8 +189,8 @@ export function reportText(r: SyncReport): string {
     if (!isNotable(s) && s.skipped.length === 0 && !s.adopted?.length) continue;
     const skipped = new Set(s.skipped.map((it) => it.key));
     lines.push(`skilletor: ${s.scope} scope`);
-    for (const it of s.added) lines.push(`  + ${it.key} (${activationOf(it)})`);
-    for (const it of s.updated) lines.push(`  ~ ${it.key} (${activationOf(it)})`);
+    for (const it of s.added) lines.push(`  + ${it.key} (${activationOf(it, false)})`);
+    for (const it of s.updated) lines.push(`  ~ ${it.key} (${activationOf(it, true)})`);
     for (const it of s.adopted ?? []) lines.push(`  = ${it.key} (${ADOPTED})`);
     for (const it of s.removed) lines.push(`  - ${it.key} (${skipped.has(it.key) ? "removed: renders empty" : "removed"})`);
     const removed = new Set(s.removed.map((it) => it.key));
@@ -242,9 +248,11 @@ export function reportHook(report: SyncReport, where?: string): { systemMessage?
   const r = hasChanges(report) ? report : withoutRepeats(report);
   if (!hasNotable(r)) return {};
   const changed: ItemChange[] = [];
+  const updated = new Set<ItemChange>();
   let warnings = 0;
   for (const s of r.scopes) {
     changed.push(...s.added, ...s.updated);
+    for (const it of s.updated) updated.add(it);
     warnings += s.warnings.length + s.conflicts.length + s.trustRequests.length + s.overwritten.length;
   }
   const removed = r.scopes.reduce((n, s) => n + s.removed.length, 0);
@@ -268,7 +276,7 @@ export function reportHook(report: SyncReport, where?: string): { systemMessage?
       // Claude Code's items are unmarked, as before targets; another harness's are named.
       const harness = parseLockKey(it.key).harness;
       const mark = isPluginKey(it.key) ? " (plugin)" : harness && harness !== "claude" ? ` (${harness})` : "";
-      ctx.push(`- ${it.type} ${it.name}@${it.source}${mark}: ${activationOf(it)}`);
+      ctx.push(`- ${it.type} ${it.name}@${it.source}${mark}: ${activationOf(it, updated.has(it))}`);
     }
   }
   // One line per counted warning. Claude paths are relative to `.claude`: the scope says which.

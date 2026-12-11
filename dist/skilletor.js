@@ -11741,16 +11741,17 @@ var ACTIVATION = {
   agent: "active after /reload-plugins or restart",
   rule: "active after /reload-plugins or restart"
 };
+var UPDATED_SKILL_ACTIVATION = "active from the next session";
 var CODEX_ACTIVATION = "active from the next Codex session";
 var HERMES_ACTIVATION = "active from the next Hermes session";
 var HARNESS_ACTIVATION = { codex: CODEX_ACTIVATION, hermes: HERMES_ACTIVATION };
 var PLUGIN_ACTIVATION = "a file of the plugin: commit it";
 var ADOPTED = "adopted: already on disk as rendered";
-function activationOf(it) {
+function activationOf(it, updated) {
   if (isPluginKey(it.key))
     return PLUGIN_ACTIVATION;
   const harness = parseLockKey(it.key).harness;
-  return (harness && HARNESS_ACTIVATION[harness]) ?? ACTIVATION[it.type];
+  return (harness && HARNESS_ACTIVATION[harness]) ?? (updated && it.type === "skill" ? UPDATED_SKILL_ACTIVATION : ACTIVATION[it.type]);
 }
 var UNSAFE = /(?!\t)[\p{Cc}\p{Bidi_Control}\p{Cs}\u200B\u2028\u2029\u2060\uFEFF]/gu;
 function displaySafe(line) {
@@ -11804,9 +11805,9 @@ function reportText(r) {
     const skipped = new Set(s.skipped.map((it) => it.key));
     lines.push(`skilletor: ${s.scope} scope`);
     for (const it of s.added)
-      lines.push(`  + ${it.key} (${activationOf(it)})`);
+      lines.push(`  + ${it.key} (${activationOf(it, false)})`);
     for (const it of s.updated)
-      lines.push(`  ~ ${it.key} (${activationOf(it)})`);
+      lines.push(`  ~ ${it.key} (${activationOf(it, true)})`);
     for (const it of s.adopted ?? [])
       lines.push(`  = ${it.key} (${ADOPTED})`);
     for (const it of s.removed)
@@ -11869,9 +11870,12 @@ function reportHook(report, where) {
   if (!hasNotable(r))
     return {};
   const changed = [];
+  const updated = new Set;
   let warnings = 0;
   for (const s of r.scopes) {
     changed.push(...s.added, ...s.updated);
+    for (const it of s.updated)
+      updated.add(it);
     warnings += s.warnings.length + s.conflicts.length + s.trustRequests.length + s.overwritten.length;
   }
   const removed = r.scopes.reduce((n, s) => n + s.removed.length, 0);
@@ -11895,7 +11899,7 @@ function reportHook(report, where) {
     for (const it of changed) {
       const harness = parseLockKey(it.key).harness;
       const mark = isPluginKey(it.key) ? " (plugin)" : harness && harness !== "claude" ? ` (${harness})` : "";
-      ctx.push(`- ${it.type} ${it.name}@${it.source}${mark}: ${activationOf(it)}`);
+      ctx.push(`- ${it.type} ${it.name}@${it.source}${mark}: ${activationOf(it, updated.has(it))}`);
     }
   }
   for (const s of r.scopes) {

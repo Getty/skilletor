@@ -105,8 +105,8 @@ with a warning, `Codex has not trusted skilletor's SessionStart hook …`
 `~/.claude/skilletor.json`. `install` adds the item to that config and syncs it onto disk:
 `~/.claude/skills/getty-perl-moo/` for Claude Code, and `~/.agents/skills/getty-perl-moo/` too
 when Codex is on the machine. Each line of the report says when the item takes effect: in
-Claude Code a skill at once, an agent or a rule after `/reload-plugins` or a restart; in Codex
-and Hermes from the next session.
+Claude Code a new skill at once, an updated one from the next session, an agent or a rule after
+`/reload-plugins` or a restart; in Codex and Hermes from the next session.
 
 From then on every session start checks your sources and brings what you installed up to date.
 During a session a background check does the same, at most every 30 minutes

@@ -290,3 +290,39 @@ test("N6: adopted items get a text line and a JSON field, and no hook report", (
   assert.equal(hasChanges(r), false);
   assert.deepEqual(reportHook(r), {});
 });
+
+// k304: in a real Claude Code session (k303) a skill the SessionStart hook updated was served
+// with its old body for the rest of that session; the next session had the new one. Asserts:
+// under Claude Code an updated skill says "active from the next session", in the text report
+// and the hook context alike, while an added skill stays "active now" and an updated agent
+// keeps its reload hint; Codex, Hermes and plugin items keep their own hint for an update.
+test("k304: an updated Claude Code skill is active from the next session, an added one now", () => {
+  const s = emptyScopeReport("user");
+  s.added = [{ key: "skills/new", type: "skill", name: "new", source: "shared" }];
+  s.updated = [
+    { key: "skills/old", type: "skill", name: "old", source: "shared" },
+    { key: "agents/a", type: "agent", name: "a", source: "shared" },
+    { key: "codex:skills/old", type: "skill", name: "old", source: "shared" },
+    { key: "hermes:skills/old", type: "skill", name: "old", source: "shared" },
+    { key: "plugin:skills/old", type: "skill", name: "old", source: "shared" },
+  ];
+  const r: SyncReport = { scopes: [s] };
+  assert.equal(reportText(r), [
+    "skilletor: user scope",
+    "  + skills/new (active now)",
+    "  ~ skills/old (active from the next session)",
+    "  ~ agents/a (active after /reload-plugins or restart)",
+    "  ~ codex:skills/old (active from the next Codex session)",
+    "  ~ hermes:skills/old (active from the next Hermes session)",
+    "  ~ plugin:skills/old (a file of the plugin: commit it)",
+  ].join("\n"));
+  assert.deepEqual(reportHook(r).additionalContext?.split("\n"), [
+    "skilletor synced items:",
+    "- skill new@shared: active now",
+    "- skill old@shared: active from the next session",
+    "- agent a@shared: active after /reload-plugins or restart",
+    "- skill old@shared (codex): active from the next Codex session",
+    "- skill old@shared (hermes): active from the next Hermes session",
+    "- skill old@shared (plugin): a file of the plugin: commit it",
+  ]);
+});

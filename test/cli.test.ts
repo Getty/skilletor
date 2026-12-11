@@ -553,7 +553,7 @@ test("sync in a git repo or a plain dir that never used skilletor: nothing writt
   writeFileSync(join(src, "skills", "foo", "SKILL.md"), "---\nname: foo\ndescription: foo\n---\nG\n");
   const p = runCli(["sync"], env, undefined, plain);
   assert.equal(p.status, 0, p.stderr);
-  assert.match(p.stdout, /^ {2}~ skills\/foo \(active now\)$/m);
+  assert.match(p.stdout, /^ {2}~ skills\/foo \(active from the next session\)$/m);
   assert.doesNotMatch(p.stdout, /project scope|commit it/);
   assert.deepEqual(readdirSync(plain), []);
 });

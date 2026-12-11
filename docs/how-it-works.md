@@ -61,8 +61,8 @@ left untouched. Worktrees Claude Code creates itself get the items copied throug
     `hermes skills trust <dir>` when skills landed, since Hermes hides a project's skills
     until it trusts that directory.
 
-In Claude Code skills become usable immediately; agents and rules activate after
-`/reload-plugins` or a restart. Codex and Hermes list what a sync wrote from their next
+In Claude Code a new skill becomes usable immediately, an updated one from the next session;
+agents and rules activate after `/reload-plugins` or a restart. Codex and Hermes list what a sync wrote from their next
 session. The report says so per item. When an update changes the hooks, Codex runs them
 only after you trust them again in `/hooks`. The Hermes plugin is updated on its own, with
 `hermes plugins update skilletor`.

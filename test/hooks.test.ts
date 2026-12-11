@@ -112,7 +112,7 @@ test("k72: the pending report names an overwritten local change and a conflict i
     assert.equal(out.hookSpecificOutput?.hookEventName, "UserPromptSubmit");
     assert.deepEqual((out.hookSpecificOutput?.additionalContext ?? "").split("\n"), [
       "skilletor synced items:",
-      "- skill foo@mine: active now",
+      "- skill foo@mine: active from the next session",
       "- overwrote local change in user scope: skills/foo/SKILL.md",
       "- conflict in user scope: skills/bar/SKILL.md already exists (use --force to overwrite it with the render)",
     ]);

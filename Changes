@@ -10,6 +10,8 @@ Revision history for skilletor and Skilletor, its Perl distribution
   - A conflict for a file that differs from the render reads "already
     exists (use --force to overwrite it with the render)"; adopted names only
     a file identical to the render. The --force help line says the same.
+  - Under Claude Code the report says an updated skill is active from the
+    next session; a new one stays active now.
 
 0.11.3    2026-12-11 04:43:32Z
   - The getty-bun starters come from agent-bun-runtime 0.3.4: a download
