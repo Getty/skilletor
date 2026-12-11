@@ -63,7 +63,9 @@ never a lone `-` or an argument beginning `-:`, which PowerShell's `-File` can r
 
 Exit 1 instead of JSON: read its `getty-bun: ` line — `GETTY_HOME` or `HOME` not absolute,
 `GETTY_BUN_LOCK_WAIT` not a whole number of seconds, under Git Bash/MSYS/Cygwin no `cygpath`,
-no `getty-bun.ps1` beside the `.sh` or no PowerShell, or an unsupported target (table above).
+no `getty-bun.ps1` beside the `.sh` or no PowerShell, `uname not found on PATH` (Git Bash:
+start `bin\bash.exe` or `bash -l`, not `usr\bin\bash.exe` without a login shell), or an
+unsupported target (table above).
 
 - **`getty-bun.cmd got no arguments …`** (every Claude Code hook, exit 1) — `/bin/sh` is
   dash, which passes no arguments to a dot-sourced file; the starter then re-runs the hook
@@ -79,6 +81,9 @@ no `getty-bun.ps1` beside the `.sh` or no PowerShell, or an unsupported target (
   Slow line: `ensure` again until `status` says `ready`; each start resumes the download.
 - **`timed out after N s waiting for the install lock`** — another install of the same slot,
   usually right after a plugin install or update: wait and retry. Never delete the lock.
+- **`download of … failed: refused the redirect … which is not https`** — an `https` mirror
+  redirected to a plain `http` URL; a download from an `https` URL follows only `https`
+  redirects. Fix the mirror's redirect target.
 - **`checksum mismatch`, `version mismatch`** — a proxy or mirror serves another file. Fix
   the source, never the pin.
 - **`<tool> not found on PATH`** — installing needs `curl` or `wget`, `sha256sum` or
@@ -139,7 +144,8 @@ the session.
   is the `# version` line of the starter's pin block, `<archive>` the second field of its
   `# target <target> <archive> <sha256> <member>` line for the `target` `status` prints
   (`bun-linux-x64-baseline.zip`, …). The archive must be byte-identical to Bun's release:
-  the pinned SHA256 decides. Schemes: curl `http`, `https`, `file`; wget no `file`.
+  the pinned SHA256 decides. From an `https` mirror only `https` redirects are followed
+  (see "refused the redirect" above). Schemes: curl `http`, `https`, `file`; wget no `file`.
 - **Air-gapped.** Copy the archive in, place it at `<dir>/bun-v<version>/<archive>`, then
   `GETTY_BUN_MIRROR=file://<dir> sh <plugin root>/bootstrap/getty-bun.sh ensure` (needs
   curl). Copying a slot directory from another machine is not a documented getty-bun

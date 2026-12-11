@@ -30,7 +30,7 @@ In the plugin's `.claude/skilletor.json` (project scope):
   "sources": {
     "agent-bun-runtime": {
       "git": "https://github.com/Getty/agent-bun-runtime",
-      "ref": "v0.3.3",
+      "ref": "v0.3.4",
       "path": "skills"
     }
   },
@@ -159,7 +159,12 @@ showed a `-` followed by another argument failing with exit 1 from all three hoo
 shells (the batch part starts Windows PowerShell 5.1). On macOS (`macos-15` and
 `macos-15-intel`, CI 46035250753) the line passed under the system `/bin/sh`, `/bin/bash` 3.2
 and zsh; dash there fails with one `getty-bun: ` line, since macOS has no `/proc` for the
-bash re-run. Not checked: how Claude Code hands the line to PowerShell and substitutes
+bash re-run. Under Claude Code 2.1.340 in `claude -p` on Windows with Git Bash a
+shell-form hook ran through the polyglot as bash, `sh`, PowerShell, Bun (executed, the
+Windows test machine, 2026-12-09, card `agent-bun-runtime k89`; what the host ends on a
+hook timeout and which children outlive the hook: skill `getty-bun-integration`,
+[dependencies-and-execution.md](../getty-bun-integration/references/dependencies-and-execution.md),
+"Detached long-lived child processes"). Not checked: an interactive session, how Claude Code hands the line to PowerShell and substitutes
 `${CLAUDE_PLUGIN_ROOT}` there, and the cost on a real Windows desktop (one more PowerShell start per hook, about 720 ms
 measured by windows-developer for probe q6; a measurement card at the windows-developer
 hub).
@@ -248,7 +253,7 @@ and the install beside it, a `SessionStart` hook `ensure` with timeout 600:
 - The entry answers `initialize` before anything that can fail, and keeps the lifetime,
   signal and exit rules of [contract.md](../getty-bun-integration/references/contract.md),
   "Long-lived stdio server".
-- Not on Windows in 0.3.3: `getty-bun.ps1 run-mcp` fails with one line, exit 1 (`k13`).
+- Not on Windows in 0.3.4: `getty-bun.ps1 run-mcp` fails with one line, exit 1 (`k13`).
 
 `run-mcp` is executed in agent-bun-runtime CI 46055182446 (`bootstrap/test/run-mcp.test.ts`:
 the Linux and macOS legs; on Windows the `k13` failure through `-File` and the Git Bash
@@ -256,8 +261,15 @@ forwarding), not run under a real host (the hub checks it); the host facts are
 hub-observed (agent-developer and agent-irc K9, 2026-11-27, Claude Code 2.1.332, Codex 0.148.0; details in
 [claude-code.md](../getty-bun-integration/references/claude-code.md)).
 
-The hook lines are source-checked against the hosts, not executed under them by this
-project yet; the starters themselves are executed in agent-bun-runtime CI.
+The hook lines are source-checked against the hosts, and on Linux x64 executed in print
+mode: under Claude Code 2.1.340 in `claude -p` the polyglot line (skilletor, thinktwice)
+and the `sh` shell-form line (loadguard), under Codex 0.153.4 in `codex exec` the `sh`
+`command` line (skilletor, loadguard; card `agent-bun-runtime k97`), and under codex-cli
+0.175.0 the same line in a scratch plugin (card `agent-bun-runtime k96`). The Claude Code
+exec form, macOS hosts and interactive sessions: not checked. On Windows, the polyglot
+line ran under Claude Code 2.1.340 in `claude -p` with Git Bash (above, card
+`agent-bun-runtime k89`); the Codex `commandWindows` line under a real Codex on Windows:
+not checked. The starters themselves are executed in agent-bun-runtime CI.
 
 **Timeout.** Set `timeout` explicitly on every starter hook; on every hook that may
 install (`run`, `ensure`) above the lock wait
@@ -334,5 +346,8 @@ One plugin release: set `vars.bun_version` (and `ref`, if the version comes with
 agent-bun-runtime release) and `gettyBun.bunVersion`, sync, copy the starters (and the
 `.cmd`), rebuild the
 bundled entry with that Bun, commit together. The new slot installs beside the old one on
-the first hook. Codex asks for a new hook review when a plugin's bundled scripts change
-(documented, not executed).
+the first hook. Codex from 0.164.0 asks for a new hook review after the update: its trust
+covers the plugin's contents, so re-rendered starters or a rebuilt bundle turn the hooks
+`modified` until the user reviews them; say so in `Changes`. Up to 0.163.x trust covers the
+hook definition only and survives the bump (both source-checked and executed, codex-cli
+0.175.0 and 0.153.4, Linux x64; skill `getty-bun-integration`, `references/codex.md`).

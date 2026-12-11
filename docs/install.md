@@ -57,7 +57,7 @@ What is released, what is switched on, and what is tested where:
   `main` ([The plugin under Hermes](hermes.md#the-plugin-under-hermes)).
 - **Runtime: Bun through getty-bun.** skilletor runs on the Bun version pinned in
   `package.json` (`gettyBun.bunVersion`, 1.4.5), started by the getty-bun starters in
-  `bootstrap/` from [agent-bun-runtime](https://github.com/Getty/agent-bun-runtime) v0.3.3
+  `bootstrap/` from [agent-bun-runtime](https://github.com/Getty/agent-bun-runtime) v0.3.4
   ([The runtime](how-it-works.md#the-runtime)).
 - **Run where.** On Linux skilletor has run under all three hosts: Claude Code installed
   from the marketplace on a fresh Debian, Codex with its hooks trusted, and a real Hermes
