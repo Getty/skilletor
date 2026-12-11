@@ -1,0 +1,26 @@
+---
+claimed_at: 2026-12-11T02:45:38Z
+claimed_by: main-agent
+class: standard
+completed: 2026-12-11T02:45:38Z
+created: 2026-11-18T03:58:57Z
+id: 245
+priority: low
+started: 2026-12-11T02:32:20Z
+status: done
+tags:
+- skill
+- docs
+title: 'Bundled skilletor skill: SKILL.md is over its length budget (155 lines)'
+updated: 2026-12-11T02:45:38Z
+---
+
+skills/skilletor/SKILL.md has 155 lines after the starter's engine order went in (60aa062, k191); the budget check warned. Route: skilletor-skill-auditor scores it (is every section earning its tokens, does the description still trigger), then skilletor-skill-author shrinks it, moving reference material to references/ where the skill already points. Found during the ACK package work 2026-11-16.
+
+2026-12-01 07:40 From the k292 audit (2026-12-01): when the description is next touched, add the trigger for an agent-bun-runtime: stderr line beside getty-bun: ; skilletor-core/SKILL.md has a 175-line body (about 25 over budget; candidates for references/: the module table, the CI/test paragraph). Five lines of .claude/rules/skilletor-rules.md run past 100 columns.
+
+Triage 2026-12-10: the agent-bun-runtime: trigger goes into the description with k156. Still open: skills/skilletor/SKILL.md body 157 lines (budget ~150), .claude/skills/skilletor-core/SKILL.md 180 lines, long lines in .claude/rules/skilletor-rules.md. Next step: skilletor-skill-auditor scores both skills, then skilletor-skill-author moves detail into references/.
+
+2026-12-11 02:41 Kürzung (nicht committet): skills/skilletor/SKILL.md 160->150 Zeilen, skilletor-core 180->153, skilletor-rules.md Zeilen >100 Spalten umbrochen. Verschoben nach references/: sources.md (Testing unpublished work), sync.md (unresolvable source), core hand-tests.md (Writing tests, CI legs), core activation.md (neu). Static-check 0 Errors, bun run test 1473 pass/0 fail.
+
+2026-12-11 02:45 Committed as f0778e5 (skill text shrink, no Changes entry: wording only, no behavior).
