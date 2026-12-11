@@ -1,0 +1,33 @@
+---
+class: standard
+completed: 2026-12-11T07:08:14Z
+created: 2026-11-13T20:42:13Z
+id: 170
+priority: medium
+started: 2026-12-11T06:41:02Z
+status: done
+tags:
+- decision
+- cli
+title: 'Decision: CLI usage and config-error contract (option values, extra operands,
+  config-error stream)'
+updated: 2026-12-11T07:08:14Z
+---
+
+Decision for the maintainer: options and a recommendation. Verified on 0.11.1 (2026-12-10).
+1. `--flag=value` on a boolean flag passes the option check but is not parsed (src/cli.ts parseFlags): `sync --json=1` prints text, exit 0; `install --project=1 foo@s` says `item "--project=1" must be name@source`, exit 1.
+2. A missing option value is not caught: `status --scope` gives `invalid --scope: undefined`; `--project-dir` with no value, or `--project-dir=`, silently uses the cwd.
+3. Extra operands are ignored by add, source remove, available, trust.
+4. Config errors differ per command (spec section 7: exit 2 = usage/config error): sync goes to stderr (JSON under --json), exit 2; check goes to stderr as text even under --json, exit 2; status goes to stdout, exit 2; source list, available, trust and install go to stderr, exit 1.
+Options: (a) fix 1-4: 1-3 become usage errors (exit 2), every config error goes to stderr with exit 2 (JSON under --json); (b) fix 1-3 only; (c) freeze as is. Recommendation of the triage (not the maintainer): (a), with conformance cases and a Changes entry each. A CLI change needs parity in docs/reference.md and skills/skilletor/SKILL.md.
+Next step: the maintainer picks an option; then skilletor-worker implements it, docs and skill parity follow.
+
+2026-12-11 05:12 Getty 2026-12-11: recommendation (a) accepted ("ja"). Reject `=value` on a boolean flag, a missing option value is an error, extra operands are rejected, every config error goes to stderr with a non-zero exit (JSON under --json) — exactly as recommended above. Open points of the recommendation are reported with the implementation.
+
+2026-12-11 06:44 Started (skilletor-worker): plan — parseFlags records the first option-value problem (--flag=value on json/force/project, missing or empty --scope/--project-dir/--path); one usageError() in cli.ts checks unknown option, value problem, --scope, missing and extra operands per command (table), one stderr line, exit 2; a ConfigError reaching run()'s catch exits 2 (JSON {error} under --json); check --json and status put their config-error report on stderr. --project-dir= today means no project scope (engine treats "" as none), only reached through the flag; hooks take SKILLETOR_PROJECT_DIR from env, so rejecting the empty flag value breaks no shipped caller.
+
+2026-12-11 06:59 Implemented: src/cli.ts parseFlags records the first value problem; usageError() + OPERANDS table is the one usage check (unknown option, value problem, --scope, missing/extra operands); ConfigError in run()'s catch and check/status config errors go to stderr via configFailed(), exit 2. Tests red then green: 4 new k170 tests in test/cli.test.ts; k120 test's claim changed exit 1 -> 2. Conformance: 40-cli-args +15 steps, new 154-cli-config-error, 83-cli-add drops its surplus operand; regenerated 10, 65, 71, 77, 78, 81, 82, 87, 97, 137 (exit 1 -> 2, status/check-json on stderr), all hand-reviewed. Spec §7 + docs/reference.md state the contract. Verified: --project-dir= did not use the cwd as the card says - the engine took the empty value as no project scope. Full suite running.
+
+Done (skilletor-worker), tree commit-ready, nothing committed. Usage errors (exit 2, one stderr line, nothing runs): --json/--force/--project with =value; missing or empty --scope/--project-dir/--path; operands beyond the usage line for sync, check, status, add, source list, source remove, available, trust. Config errors: exit 2 for every command, stderr only; --json gives sync/check/status their report with error set, source list/available {"error": ...}. One check: usageError() + OPERANDS in src/cli.ts; configFailed() for the config path. dist rebuilt. Verified: typecheck; the k170 cli tests were red before the change and are green now; bun run test 1484 pass / 20 skip / 0 fail; conformance 155/155; check-dist up to date. Docs: spec §7 'Exit 2: usage and config errors' paragraph, docs/reference.md, USAGE text, Changes (2 entries). Open for the main agent: skills/skilletor parity (SKILL.md lines 67-71, references/sources.md lines 21-22) goes to skilletor-skill-author; decisions on message wording and JSON shape are listed in the worker report.
+
+2026-12-11 07:08 Committed as 2cc7c3d (local, not pushed)
