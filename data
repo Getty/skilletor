@@ -1,0 +1,35 @@
+---
+class: standard
+completed: 2026-12-11T07:32:14Z
+created: 2026-12-10T04:09:40Z
+id: 302
+priority: low
+started: 2026-12-11T05:32:48Z
+status: done
+tags:
+- spec
+- drift
+title: 'Spec §8: SessionStart checks ''all sources in parallel'', check() asks them
+  one after another'
+updated: 2026-12-11T07:32:20Z
+---
+
+Found 2026-12-10 while fixing k212: the §8 hook table row for SessionStart says check asks "all sources in parallel (5 s network timeout per source)", but check() in src/engine.ts awaits each source in turn, so N unreachable sources cost N timeouts at session start. Next step: decide whether check runs the per-remote asks concurrently (the k212 answer map already holds promises) or the spec says sequential.
+
+2026-12-11 05:13 Getty 2026-12-11: check() asks the sources concurrently, in groups when there are many (fixed cap on concurrent asks, e.g. 8); spec §8 says so. Test: N unreachable sources cost about one timeout, not N.
+
+2026-12-11 05:47 Implemented: check() in src/engine.ts queues every source ask during the scope loop (k212 answer map kept: one ask per remote+version, one warning per remote failure) through a small limiter, CHECK_CONCURRENCY = 8, then reads the answers in config order, so sources and warnings keep the order they had before. The limiter is a sliding window (a freed slot goes to the next waiting ask), not fixed batches: it has the same cap and costs at most ceil(N/8) timeouts. Each queued promise gets a no-op catch so a remote that fails while an earlier one is still awaited is not an unhandled rejection. Test k302 in test/check.test.ts: 12 synced git sources redirected (url.insteadOf via GIT_CONFIG_COUNT) to a local git:// server that accepts and never answers, plus 2 fast failures declared between them, timeout 1.5 s. Asserts 12 asks, at most and exactly 8 connections at once, time in [2T, 6T), warnings in config order. Red before the change (1 connection at once, about 19 s); green after (about 3 s of check time). Spec section 8 SessionStart row and a Changes entry updated; dist rebuilt.
+
+Ready for review. Changed: src/engine.ts (check: concurrent asks, cap 8, read in config order), dist/skilletor.js (rebuilt, check-dist up to date), test/check.test.ts (k302 test), spec section 8 SessionStart row, Changes entry under NEXT. Verified with pinned Bun 1.4.5: bun run typecheck clean; bun run test 1478 pass / 20 skip / 0 fail (skips are the existing platform and network gates); the k302 test passed 3 of 3 alone and inside the parallel suite. Conformance cases unchanged (that test is in the suite and passes). No commit made.
+
+2026-12-11 05:52 Committed as a0a8329 (check asks up to 8 sources at once)
+
+2026-12-11 07:17 2026-12-11 CI run 48734134077 (2cc7c3d), test (windows-latest): the k302 test fails, maxOpen 12 instead of 8. Cause under study: on Windows the git on PATH is Git for Windows' git-wrapper (cmd\git.exe), which starts the real git as a child without a job object; execFile's timeout kills (TerminateProcess) only the wrapper, the real git keeps the connection - the cap frees its slot while the git runs on. Reopened for the fix.
+
+2026-12-11 07:21 Cause verified: Git for Windows' git-wrapper.c (MINGW-packages mingw-w64-git) starts the real git with CreateProcess, inheritable handles, then WaitForSingleObject INFINITE; no job object. execFile's timeout ends only the wrapper and, like Node, destroys its stdout/stderr, so the run settles at once while the real git keeps its connection and the pipes. Fix in progress: on win32 GitSource.run keeps its own timer and ends the tree with taskkill /T /F while the wrapper still lives; the run settles when the pipes close (the real git holds them until it is gone), bounded by a grace period.
+
+2026-12-11 07:27 Also found (not changed, outside this card): other git runs with a time limit share the mechanism on Windows - src/probe.ts (add's ls-remote, execFileSync, 5 s, network: a timed-out probe leaves the real git running against the remote), src/gitignore.ts (two local git runs, 5 s), src/hooks.ts (rev-parse --show-toplevel, 2 s, local). The local ones only orphan a git that finishes on its own; probe.ts is the one worth a ticket. POSIX: a git that starts helpers (git-remote-https) is ended by SIGTERM alone, unchanged here.
+
+Ready for review. Change: src/sources/git.ts - on win32 GitSource.run no longer passes execFile a timeout; its own timer calls new exported endTree(child), which runs System32 taskkill.exe /PID <wrapper> /T /F while the wrapper still lives, and lets the run settle when git's output pipes close (the real git holds them until it is gone); taskkill failing kills the wrapper as before; after a 2 s grace the pipes are given up so an escaped process cannot hang a hook. POSIX path unchanged (execFile timeout, k293 err.killed logic intact). Timeout message keeps its shape (git <args>: stderr or Command failed: ...). dist/skilletor.js rebuilt. Tests in test/git.test.ts: (1) black box, all platforms: check() against a git:// server that never answers, timeout 1.5 s - fails after the limit, one connection, closed once the ask failed (passed on Linux before the fix too; it is the Windows CI leg that shows the tree kill); (2) endTree through its killTree/grace seam with an sh wrapper whose child holds the pipes (POSIX only): settles once the tree is gone, and after the grace with the root killed when the tree kill fails - red when the grace is removed. The k302 check test is unchanged (maxOpen === 8, not skipped). Verified with pinned Bun 1.4.5 on Linux: typecheck clean; check 27/0, git 34/0, git-cache 26/0, sync-lock-stop 10/0 (pass/fail); bun run test 1486 pass, 20 skip, 0 fail; check-dist up to date. The taskkill path itself is verified only by the Windows CI leg (k302 test and the new black-box test).
+
+2026-12-11 07:32 Committed as dc9979a (A timed-out git on Windows ends with every process it started). Windows path verified only by the windows-latest CI leg.
