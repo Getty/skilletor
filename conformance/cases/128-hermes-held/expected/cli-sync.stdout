@@ -1,0 +1,3 @@
+skilletor: user scope
+  held (local edits): hermes:skills/greet — .hermes/skills/greet/SKILL.md modified, .hermes/skills/greet/notes.md added; the source changed too — not updated until you decide: skilletor diff greet shows the edits, skilletor sync --force discards them (and overwrites every other conflict)
+  held (local edits): hermes:skills/old — .hermes/skills/old/learned.md added; no longer declared — not removed until you decide: skilletor sync --force removes it with its edits (and overwrites every other conflict)

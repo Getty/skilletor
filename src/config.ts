@@ -112,6 +112,10 @@ export interface ScopeConfig {
   claudeSettings?: boolean;
   /** `targets` as written (project: local over committed); unset = not restricted (spec §14.1). */
   targets?: Harness[];
+  /** The targets whose installed items keep their local edits (spec §6.3, k309): an item with
+   *  one is held instead of overwritten. Default `["hermes"]`; `true` is every target, `false`
+   *  none. Project scope: local ?? project ?? user value, as `claudeSettings`. */
+  keepLocalEdits?: Harness[];
 }
 
 export interface LoadedConfig {
@@ -142,7 +146,11 @@ export interface LoadOptions {
   unchecked?: { path: string; name: string };
 }
 
-const ALLOWED_KEYS = new Set(["sources", "install", "vars", "gitignore", "claudeSettings", "checkInterval", "targets"]);
+const ALLOWED_KEYS = new Set(["sources", "install", "vars", "gitignore", "claudeSettings", "checkInterval", "targets", "keepLocalEdits"]);
+
+/** The targets that keep local edits when no config file sets `keepLocalEdits` (k309): Hermes
+ *  patches its skills itself (background review, `skill_manage`, `/learn`). */
+export const DEFAULT_KEEP_LOCAL_EDITS: readonly Harness[] = ["hermes"];
 const SOURCE_KEYS = new Set(["git", "ref", "url", "local", "path"]);
 
 type Json = Record<string, unknown>;
@@ -604,6 +612,7 @@ export function loadConfig(opts: LoadOptions): LoadedConfig {
     vars: mergeVars(asObject(user.vars, userPath, "vars")),
     gitignore: boolOr(user.gitignore, true, userPath, "gitignore"),
     claudeSettings: boolOr(user.claudeSettings, true, userPath, "claudeSettings"),
+    keepLocalEdits: keepLocalEditsOf(user.keepLocalEdits, userPath) ?? [...DEFAULT_KEEP_LOCAL_EDITS],
   };
   const userTargets = targetsOf(user.targets, userPath);
   if (userTargets) userScope.targets = userTargets;
@@ -627,6 +636,9 @@ export function loadConfig(opts: LoadOptions): LoadedConfig {
       // The last file that sets it: local, the committed project file, the user's (spec §6.8).
       claudeSettings: boolOr(local.claudeSettings, boolOr(project.claudeSettings, userScope.claudeSettings!, projectPath, "claudeSettings"),
         localPath, "claudeSettings"),
+      // The last file that sets it, as `claudeSettings` (k309).
+      keepLocalEdits: keepLocalEditsOf(local.keepLocalEdits, localPath) ?? keepLocalEditsOf(project.keepLocalEdits, projectPath) ??
+        userScope.keepLocalEdits,
     };
     // An install into the plugin needs its manifest: without one the config is refused (k286).
     if (projectScope.install.some((i) => i.into)) pluginItemsRoot(opts.projectDir!);
@@ -685,6 +697,25 @@ function targetsOf(value: unknown, path: string): Harness[] | undefined {
       throw new ConfigError(`${path}: "targets" has unknown harness ${JSON.stringify(v)} (allowed: ${allowed})`);
     }
     if (out.includes(v as Harness)) throw new ConfigError(`${path}: "targets" lists "${v}" twice`);
+    out.push(v as Harness);
+  }
+  return out;
+}
+
+/** Validate a `keepLocalEdits` value (k309): `true` (every target), `false` (none) or an array
+ *  of known harnesses, no duplicates; unset is undefined. */
+function keepLocalEditsOf(value: unknown, path: string): Harness[] | undefined {
+  if (value === undefined) return undefined;
+  if (value === true) return [...HARNESSES];
+  if (value === false) return [];
+  const allowed = HARNESSES.join(", ");
+  if (!Array.isArray(value)) throw new ConfigError(`${path}: "keepLocalEdits" must be true, false or an array of targets (${allowed})`);
+  const out: Harness[] = [];
+  for (const v of value) {
+    if (typeof v !== "string" || !(HARNESSES as readonly string[]).includes(v)) {
+      throw new ConfigError(`${path}: "keepLocalEdits" has unknown harness ${JSON.stringify(v)} (allowed: ${allowed})`);
+    }
+    if (out.includes(v as Harness)) throw new ConfigError(`${path}: "keepLocalEdits" lists "${v}" twice`);
     out.push(v as Harness);
   }
   return out;

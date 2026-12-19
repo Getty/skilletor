@@ -166,9 +166,39 @@ does not affect projects.
 
 A file is skilletor-managed exactly when it appears in
 `<scope>/.claude/skilletor.lock.json`. Managed files are overwritten on the next sync —
-change them in the source, not in place. A sync that stops on a write error (a full disk,
-a permission) still records what it wrote, so the next sync picks up where it stopped;
-until then `status` marks the item `(partial: the last sync stopped midway)`.
+change them in the source, not in place – unless the target keeps local edits (below). A
+sync that stops on a write error (a full disk, a permission) still records what it wrote, so
+the next sync picks up where it stopped; until then `status` marks the item `(partial: the
+last sync stopped midway)`.
+
+### Edited in place: held, not overwritten
+
+Hermes' agent and its curator improve the skills they use, in place. On a target that
+[`keepLocalEdits`](configuration.md#local-edits-keeplocaledits) names – Hermes by default –
+an installed item whose files differ from the lock is **held**: a file changed or deleted, or
+a file the lock does not know in a skill's directory (a virtual environment, `node_modules`,
+`__pycache__` and the like aside). The sync writes and deletes nothing of it and keeps its lock
+entry: no update while the source moves on, and no removal when the config stops declaring it.
+Edits that equal the new render are no edits, and the item updates. Every sync says so:
+
+```
+skilletor: user scope
+  held (local edits): hermes:skills/greet — .hermes/skills/greet/SKILL.md modified, .hermes/skills/greet/notes.md added; the source changed too — not updated until you decide: skilletor diff greet shows the edits, skilletor sync --force discards them (and overwrites every other conflict)
+```
+
+`--json` has the same under `held` (target, item, paths, `sourceMoved`, `removal` for one no
+longer declared or rendering empty). `status` marks the item `(held (local edits): <paths>)`;
+`check` does not count it as a reason to sync. The hooks tell the model about a hold once,
+when they first see it, and again when its source moves – asking it to tell you and leave the
+decision to you; under Hermes they add `hermes curator ledger --skill <name>`, which says who
+changed the skill and when.
+
+`skilletor diff <name>` (`skill:`, `agent:` or `rule:` in front when names clash, `--scope` to
+narrow) prints, for each held copy, a unified diff of what the sync would write (`a/`) against
+the files on disk (`b/`); nothing for an item that is not held (exit 0), exit 2 for a name
+no scope declares or installs. To keep the edits, carry them into the source. To discard
+them, `skilletor sync --force` overwrites the item with the render – files the lock does not
+own stay – and removes an undeclared one; it also overwrites every other conflict.
 
 ### Shipping a rendered skill in your plugin: `"into": "plugin"`
 

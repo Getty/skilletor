@@ -131,6 +131,63 @@ test("status marks an item the last sync left partial", () => {
   assert.equal(JSON.parse(json.stdout).scopes[0].declared[0].partial, true);
 });
 
+// k309: a Hermes skill edited in place through the real binary. Asserts the CLI surface of a
+// hold: sync names it (text and JSON) and leaves the edit, status marks it, `diff` prints the
+// render against the disk (exit 0), prints nothing for an item not held (exit 0), and refuses an
+// unknown item or type (exit 2, stderr only).
+test("k309: sync holds an edited Hermes skill; status marks it; diff shows it, exits 0/2", () => {
+  const home = join(tmp.dir, "k309-home");
+  const src = join(tmp.dir, "k309-src");
+  mkdirSync(join(home, ".claude"), { recursive: true });
+  for (const n of ["foo", "bar"]) {
+    mkdirSync(join(src, "skills", n), { recursive: true });
+    writeFileSync(join(src, "skills", n, "SKILL.md"), `---\nname: ${n}\ndescription: ${n}\n---\none\ntwo\n`);
+  }
+  writeFileSync(join(home, ".claude", "skilletor.json"), JSON.stringify({
+    targets: ["hermes"], sources: { s: { local: src } }, install: { skills: ["foo@s", "bar@s"] },
+  }));
+  const env = claudeOnlyEnv(home, { HERMES_HOME: join(home, ".hermes") });
+  const pd = ["--project-dir", home];
+  assert.equal(runCli(["sync", ...pd], env).status, 0);
+  const edited = "---\nname: foo\ndescription: foo\n---\none\nmine\n";
+  writeFileSync(join(home, ".hermes/skills/foo/SKILL.md"), edited);
+
+  const s = runCli(["sync", ...pd], env);
+  assert.equal(s.status, 0, s.stderr);
+  assert.equal(s.stdout, "skilletor: user scope\n  held (local edits): hermes:skills/foo — .hermes/skills/foo/SKILL.md modified; " +
+    "the source is unchanged — kept until you decide: skilletor diff foo shows the edits, skilletor sync --force discards them " +
+    "(and overwrites every other conflict)\n");
+  const j = JSON.parse(runCli(["sync", "--json", ...pd], env).stdout);
+  assert.deepEqual(j.scopes[0].held, [{
+    key: "hermes:skills/foo", type: "skill", name: "foo", source: "s", target: "hermes",
+    paths: [{ path: ".hermes/skills/foo/SKILL.md", change: "modified" }], sourceMoved: false,
+  }]);
+  assert.equal(readFileSync(join(home, ".hermes/skills/foo/SKILL.md"), "utf8"), edited);
+
+  const st = runCli(["status", ...pd], env);
+  assert.match(st.stdout, /^ {2}✓ hermes:skills\/foo @s \(held \(local edits\): \.hermes\/skills\/foo\/SKILL\.md modified\)$/m);
+  assert.match(st.stdout, /^ {2}✓ hermes:skills\/bar @s$/m);
+  assert.deepEqual(JSON.parse(runCli(["status", "--json", ...pd], env).stdout).scopes[0].held,
+    [{ key: "hermes:skills/foo", paths: [{ path: ".hermes/skills/foo/SKILL.md", change: "modified" }] }]);
+
+  const d = runCli(["diff", "foo", ...pd], env);
+  assert.deepEqual([d.status, d.stderr], [0, ""]);
+  assert.equal(d.stdout, [
+    "# hermes:skills/foo (user scope): a/ is the current render, b/ the files in .hermes/skills/foo",
+    "--- a/SKILL.md", "+++ b/SKILL.md", "@@ -3,4 +3,4 @@", " description: foo", " ---", " one", "-two", "+mine", "",
+  ].join("\n"));
+  assert.deepEqual([runCli(["diff", "skill:foo", "--scope", "user", ...pd], env).stdout], [d.stdout]);
+  const bar = runCli(["diff", "bar", ...pd], env);
+  assert.deepEqual([bar.status, bar.stdout, bar.stderr], [0, "", ""]);
+  const none = runCli(["diff", "nope", ...pd], env);
+  assert.deepEqual([none.status, none.stdout, none.stderr], [2, "", "skilletor: no item nope is declared or installed\n"]);
+  const agent = runCli(["diff", "agent:foo", "--scope", "user", ...pd], env);
+  assert.deepEqual([agent.status, agent.stderr], [2, "skilletor: no item agent:foo is declared or installed in the user scope\n"]);
+  const type = runCli(["diff", "bogus:foo", ...pd], env);
+  assert.deepEqual([type.status, type.stdout, type.stderr], [2, "", "skilletor: diff: unknown item type bogus in bogus:foo (skill, agent or rule)\n"]);
+  assert.equal(readFileSync(join(home, ".hermes/skills/foo/SKILL.md"), "utf8"), edited, "diff writes nothing");
+});
+
 // k48: bundles and patterns through the real binary, with HOME in a temp dir.
 test("install bundle:name@src and a pattern; status and available show bundles; uninstall bundle:", () => {
   const home = join(tmp.dir, "bundle-home");
@@ -651,7 +708,7 @@ test("an option the command does not accept: exit 2, named, nothing touched", ()
     [["install", "foo@s", "--json"], "--json"], [["install", "foo@s", "--scope", "user"], "--scope"],
     [["uninstall", "foo@s", "--force"], "--force"], [["add", "x", "/nowhere", "--json"], "--json"],
     [["source", "list", "--force"], "--force"], [["source", "remove", "s", "--json"], "--json"],
-    [["available", "--project"], "--project"], [["trust", "s", "--json"], "--json"],
+    [["available", "--project"], "--project"], [["trust", "s", "--json"], "--json"], [["diff", "foo", "--json"], "--json"],
     [["install", "foo@s", "--path", "skills"], "--path"], [["sync", "--path=skills"], "--path"],
     [["--bogus"], "--bogus"], [["sync", "--scope=user", "--jsn"], "--jsn"],
   ];
@@ -722,6 +779,7 @@ test("k170: an operand beyond what the command takes is a usage error", () => {
     [["source", "remove", "s", "more"], "source remove"],
     [["available", "s", "more"], "available"],
     [["trust", "s", "more"], "trust"],
+    [["diff", "foo", "more"], "diff"],
   ];
   for (const [args, cmd] of cases) {
     const extra = args[args.length - 1]!;
@@ -745,7 +803,7 @@ test("k170: a config error is exit 2 on stderr for every command, JSON under --j
   const problem = `${cfg}: invalid JSON (`;
   const text: string[][] = [
     ["sync"], ["check"], ["status"], ["source", "list"], ["available"], ["trust", "s"],
-    ["install", "foo@s"], ["uninstall", "foo@s"], ["add", "x", home], ["source", "remove", "s"],
+    ["install", "foo@s"], ["uninstall", "foo@s"], ["add", "x", home], ["source", "remove", "s"], ["diff", "foo"],
   ];
   for (const args of text) {
     const r = runCli([...args, ...pd], env);

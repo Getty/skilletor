@@ -14,6 +14,43 @@ The report line names the path and what resolves it:
 
 Fixed by hand? `skilletor sync` installs the item now.
 
+## Held: local edits — `keepLocalEdits`
+
+On a target `keepLocalEdits` names (default `["hermes"]`), an installed item whose files differ
+from its lock entry is **held**: an owned file modified (bytes; not the executable bit) or
+deleted, or a file the lock does not know added in a skill's directory (`.venv`, `venv`,
+`env`, `.env`, `node_modules`, `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`,
+`.git` aside). Nothing of it is written or deleted and its lock entry stays: no update when
+the source moves, no removal when no longer declared or rendering empty; its unowned files
+are its edits, not conflicts. Edits that equal the new render are none — the item updates.
+Never held: plugin items (`plugin:`), Codex rule sections, a partial entry. Targets not named
+overwrite and report `overwritten` as before.
+
+```
+held (local edits): hermes:skills/greet — .hermes/skills/greet/SKILL.md modified, .hermes/skills/greet/notes.md added; the source is unchanged — kept until you decide: skilletor diff greet shows the edits, skilletor sync --force discards them (and overwrites every other conflict)
+```
+
+Instead of `the source is unchanged — kept`: `the source changed too — not updated`; for a
+removal, `no longer declared` / `renders empty now — not removed until you decide: skilletor
+sync --force removes it with its edits (…)`. `--json`: `held: [{key, type, name, source,
+target, paths: [{path, change}], sourceMoved, removal?, announce?}]` (`removal`:
+`undeclared` | `renders-empty`); a held item is also in `unchanged`.
+
+- `status`: `✓ hermes:skills/greet @mine (held (local edits): <path> modified, …)`, an orphan
+  `(in lock, not declared; held (local edits): …)`; `--json`: `held: [{key, paths}]` per scope.
+- Hooks (Claude Code, Codex, Hermes) put a hold into the model's context once — first seen,
+  again when its source moves or it stops being declared — asking it to tell the user and let
+  them decide; a Hermes skill adds `hermes curator ledger --skill <name>` (who edited it, when).
+- `skilletor diff [type:]<name> [--scope user|project|all]`: per held copy a unified diff, the
+  render (`a/`) against the disk (`b/`), under `# <key> (<scope> scope): …` — every path that
+  differs. Not held: no output, exit 0; held without a render (undeclared, empty): a stderr
+  warning, exit 0; a name no scope declares or installs, or a type other than `skill`,
+  `agent`, `rule`: exit 2. Writes nothing; waits for the sync lock like a sync.
+- The user decides. Keep: carry the edits into the source, push, `sync` — an edit equal to
+  the render is no edit, so the item updates. Discard: `sync --force` overwrites the item
+  with the render (files the lock does not own stay), removes an undeclared one, and
+  **overwrites every other conflict too**.
+
 ## Overlapping entries
 
 An explicit entry beats a wildcard or bundle (warning if from another source). Wildcards
@@ -31,7 +68,8 @@ A sync that stopped midway (a write error) keeps what it wrote; `status` marks t
 
 `check` writes nothing and exits 1 when a sync is due: a source moved, the config no longer
 matches the lock, vars changed, the last sync stopped midway (exit 2: a usage or config
-error). What the last sync could not install although its source was there counts once.
+error). What the last sync could not install although its source was there counts once. An
+item the last sync held for its local edits never counts.
 
 ## What syncs on its own — the hooks
 

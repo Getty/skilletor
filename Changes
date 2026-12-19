@@ -1,6 +1,12 @@
 Revision history for skilletor and Skilletor, its Perl distribution
 
 {{$NEXT}}
+  - Items edited in place on a target named by the new keepLocalEdits config
+    key (default ["hermes"]) are held: no update, no removal, lock entry
+    kept. sync, status and the hooks report them (the hooks once, and again
+    when the source moves); check does not count them; sync --force discards
+    the edits. New command skilletor diff [type:]name shows a held item's
+    render against its files.
 
 0.11.4    2026-12-19 06:12:13Z
   - On Windows, a git source that runs into its time limit ends the real git

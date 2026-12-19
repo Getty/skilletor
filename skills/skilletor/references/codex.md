@@ -63,7 +63,7 @@ All Codex rules of a scope go into one rules file, wholly skilletor's:
 one section per rule, sorted by name. A `paths:` frontmatter becomes a leading "Applies when
 working with files matching: …" line. The file exists exactly while the scope has a Codex
 rule; a section edited or deleted by hand is restored and reported as overwritten
-(`.codex/skilletor-rules.md#rules/<name>`).
+(`.codex/skilletor-rules.md#rules/<name>`) — never held, whatever `keepLocalEdits` says.
 
 - **Delivery:** the Codex `SessionStart` hook puts the user, then the project rules file at
   the start of the context on `startup` and `clear` — from disk, so also after a failed

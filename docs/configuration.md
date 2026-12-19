@@ -346,6 +346,24 @@ With `0` (or any value ≤ 0) skilletor only syncs at session start — no
 background fetching while you work. Raise the number instead to check less often
 (e.g. `3600` for hourly).
 
+### Local edits: `keepLocalEdits`
+
+Which targets keep an installed item someone changed in place, instead of the sync
+overwriting it ([Edited in place](usage.md#edited-in-place-held-not-overwritten)):
+
+```json
+{ "keepLocalEdits": ["hermes"] }   // the default: Hermes' agent improves its skills itself
+{ "keepLocalEdits": true }         // every target: claude, codex, hermes
+{ "keepLocalEdits": false }        // none: every edit is overwritten, as before
+```
+
+A list of targets (`claude`, `codex`, `hermes`; `[]` is none), `true` or `false`. It may stand
+in all three files; `skilletor.local.json` wins over the project's `skilletor.json`, which wins
+over the user config, and the user config over the default `["hermes"]` – the user value holds in
+user scope. Any other value, an unknown target or one listed twice is a config error naming the
+file (exit 2). A project skill Hermes reads from Codex's `.agents/skills` (Codex a target of the
+project too) is a `codex` copy: `"codex"` decides it.
+
 ## Templates
 
 A source file ending in `.njk` is rendered with Nunjucks and installed with `.njk`

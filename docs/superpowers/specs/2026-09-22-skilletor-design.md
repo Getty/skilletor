@@ -119,6 +119,12 @@ edits (`add`/`install`/`uninstall`/`source remove` with `--project`) fail with a
   project file does not switch back on. The user scope has no such file.
 - `checkInterval` (user only, seconds, default 1800 = 30 min): throttle for the
   in-session check. `0` or a negative value disables it (SessionStart still syncs).
+- `keepLocalEdits` (user, project or local, default `["hermes"]`; k309): the targets whose
+  installed items a sync holds instead of overwriting when they were edited in place (§6.3).
+  A list of `claude`, `codex`, `hermes` (`[]`: none), `true` (all) or `false` (none). The
+  project follows local, then the project's `skilletor.json`, then the user config, then the
+  default – as `claudeSettings`; the user scope the user config, then the default. Another
+  type, an unknown target or one listed twice is a config error naming the file and the key.
 - `targets` (optional, user, project or local): the machine allowlist in the user config,
   explicit project selection in the project/local config. Known names are `claude`, `codex`
   and `hermes`. Without a project selection, genuine project-local usage determines its
@@ -786,7 +792,28 @@ has recorded the new format, no further sync runs for it.
   their directory name – it is the skill's name.
 - The user's own skills/agents/rules sit untouched next to the managed ones.
 - If a managed file diverges from the lock hash (edited locally), the source wins; the
-  report names the overwritten file.
+  report names the overwritten file – unless the item's target keeps local edits (below).
+- **Held: local edits kept** (k309). On a target `keepLocalEdits` (§3) names – Hermes by
+  default, whose agent and curator patch the skills they use – an installed item whose
+  files differ from its lock entry is *held*: a file the entry owns changed (bytes; the
+  executable bit is no edit), gone or no longer a file, or, in a skill's own directory, a
+  file or link the entry does not know (Hermes' transient directories aside: `.venv`, `venv`,
+  `env`, `.env`, `node_modules`, `__pycache__`, `.pytest_cache`, `.mypy_cache`,
+  `.ruff_cache`, `.git`). An edit that equals the new render (the same bytes, a path the
+  render drops too) is none. A held item gets nothing written or deleted and keeps its lock
+  entry, whether its render changed (`sourceMoved`), the config no longer declares it
+  (`removal: "undeclared"`) or it renders empty now (`removal: "renders-empty"`); its
+  unowned files count as its edits, not as conflicts. Never held: a plugin item (`plugin:`),
+  a Codex rules section, an entry left partial (§6.2), and every item under `--force`, which
+  overwrites and removes as before – files the lock does not own stay. Other targets behave,
+  and report, byte for byte as before. The sync report lists held items under `held`
+  (target, item, paths as the report shows paths, `sourceMoved`, `removal`); the text report
+  one line each: `held (local edits): <key> — <path> modified|deleted|added, …; the source is
+  unchanged — kept|the source changed too — not updated until you decide: skilletor diff
+  <name> shows the edits, skilletor sync --force discards them (and overwrites every other
+  conflict)`, for a removal `no longer declared|renders empty now — not removed until you
+  decide: skilletor sync --force removes it with its edits (…)`. `skilletor diff` (§7) shows
+  the edits.
 - Only what is in the lock – or a plain-path file `--force` replaces – is ever deleted.
 - **One path ignoring case** (k136). A lock key that changes only in case (`Foo@a` →
   `foo@a`, a source renaming `skills/Foo` to `skills/foo`), or a file of an item renamed so,
@@ -947,7 +974,10 @@ exists, k255), `pending-report.json`, `unreached.json` (per lock, the drift the 
 could not reach, §14.3), `sources-read.json` (per lock, the version of each source the last sync read, the
 backend it read it through and the `path` it scanned it with, §14.3), `render-inputs.json` (per lock, a hash of the vars and
 project the last sync rendered the scope's items with, §14.3), `hermes-home.json` (the
-Hermes home the user scope's `hermes:` entries live under, when not `~/.hermes`, §16.2),
+Hermes home the user scope's `hermes:` entries live under, when not `~/.hermes`, §16.2 – kept
+while the user lock holds a `hermes:` entry, a held one included), `held.json` (per lock, each
+entry the last sync held for its local edits, §6.3, with the mark it was reported under: the
+hash of its render, or `removal:<kind>`; a hook announces a hold whose mark is new, §8),
 `session-cwd.json` (per session id, the cwd its hook last looked at – Codex's and Hermes'
 prompt hook, Claude Code's `PostToolUse` – the 256 sessions written last, §8),
 `sync.lock/` (mkdir mutex against parallel sessions, refreshed while held; below).
@@ -959,7 +989,8 @@ included), `available`, and `install` while it plans; `install` releases it befo
 about a bundle's missing sources (§15.6) and before its sync, which takes it again. A run
 waits up to 5 s for another holder, then fails with `timed out acquiring sync lock`;
 `SessionStart` turns that into its one warning line (§8), a background sync leaves no
-report. `check` and `status` fetch nothing into the cache and take no lock (k74).
+report. `check` and `status` fetch nothing into the cache and take no lock (k74); `diff`
+(§7) resolves and renders like a sync and holds it.
 
 The lock is the dir; a run makes it with mkdir, then creates its owner record
 `owner.json` (pid, host, a token, its refresh interval) exclusively – of two runs that each
@@ -1143,6 +1174,7 @@ skilletor install <item>… [--project]     # name@source, or type:name@source w
                                           # wildcard (type required); bundle:name@source a bundle
 skilletor uninstall <item>… [--project]   # a wildcard or bundle entry is removed as written
 skilletor sync | check | status           # --scope user|project|all, --json, --force
+skilletor diff [type:]<name> [--scope …]  # a held item's render against its files (k309)
 skilletor trust <source>
 skilletor hook <event>                    # for hooks.json only
 ```
@@ -1220,6 +1252,23 @@ and `source remove` then removes the source and its sync removes those items. Wi
 is not installed yet. It marks items that were declared through a wildcard (`via *@shared`, and a `via`
 field in `--json`) and lists each wildcard with the number of items it currently has
 installed.
+
+`status` marks an item a sync would hold (§6.3) – found by the lock and the disk alone, no
+source read – `(held (local edits): <path> <change>, …)` after a declared item, `(in lock, not
+declared; held (local edits): …)` after an orphan; `--json` lists them per scope under `held`
+(`key`, `paths`). `check` does not count a drift of an entry the last sync held (its record in
+`held.json`, §6.5) – an orphan, a missing or layout drift – whatever `unreached.json` holds.
+
+`diff [type:]<name>` (k309) runs a sync's steps up to its plan – config, trust, sources,
+render – under the sync lock, writes nothing (no target, lock or state record), and prints for
+each held copy of the item a unified diff (three lines of context, `diff -u` format, skilletor's
+own) of the render (`a/<path in the item>`, `/dev/null` for a file it lacks) against the files
+on disk (`b/…`), under the line `# <key> (<scope> scope): a/ is the current render, b/ the files
+in <item path>`; a file that is no UTF-8 text is `Binary files a/x and b/x differ`. Every path
+where render and disk differ is shown, not only the edits. The name matches ignoring case,
+`type:` narrows it, `--scope` too. An item that is not held prints nothing; a held one without a
+render (no longer declared, rendering empty) is a warning on stderr; both exit 0. A name no
+scope in reach declares or installs, or an unknown type, is exit 2 on stderr.
 
 **Argument hygiene** (#55): `-h`/`--help` anywhere in the arguments prints help (that
 command's help where one exists, else the general usage) and does nothing else – `sync
@@ -1381,6 +1430,17 @@ resolves – not the directory of each command it runs.
   `SessionStart` gives; one that timed out on the sync lock leaves none (§6.5) and, like a
   `SessionStart` that did, leaves the project due, so the next prompt starts a background
   sync again (k89).
+- Held items (§6.3, k309) are said only when new: the first sync that holds an item, and
+  again when its render moves or it stops being declared (its mark in `held.json`, §6.5) – not
+  every session, though a local source makes every session sync. The `systemMessage` counts
+  them (`skilletor: 1 item(s) held (local edits)`); the `additionalContext` names each –
+  `- held (local edits) in user scope: skill foo@mine (hermes) — <paths>; the source is
+  unchanged|the source changed too, so it gets no update|no longer declared, so it is not
+  removed. Show the edits: skilletor diff foo` (no `diff` for a removal), for a Hermes item
+  `. Who made them and when: hermes curator ledger --skill foo` – then one line that asks the
+  model to tell the user and leave the decision to them, not to revert, merge or discard the
+  edits itself, naming `skilletor sync --force` as the way to discard them. The CLI's sync
+  report lists them every time.
 - What skilletor reports, in a hook or on the CLI, never carries a control character (C0 but
   tab, DEL, C1), a Unicode bidi control, a line or paragraph separator or an invisible
   zero-width character raw: whatever a config, a source or git's output puts into a line
@@ -1679,7 +1739,8 @@ Every item type has a Codex form, so there is no "not installed for Codex" note 
   with an error clears the record (k71): the lock may hold a partial entry again, so every
   drift counts until a sync finishes. Drift kept by a source that could not be resolved or
   scanned stays counted, so each session retries it; drift that needs an untrusted source is
-  not counted – the trust request stands for it.
+  not counted – the trust request stands for it. Drift of an entry the last sync held for its
+  local edits (§6.3) is never counted, whatever the record says: it waits for the user.
 - **A source moved** means: since the last sync read it (k80). Each sync records per lock in
   `sources-read.json` (§6.5) the version of every source it resolved and scanned, with the
   backend it read it through (kind, address, and a git source's ref) and the `path` it scanned

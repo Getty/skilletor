@@ -8,6 +8,8 @@ Commands:
   sync                  Reconcile installed items with the config
   check                 Report whether a sync is due (writes nothing)
   status                Show declared vs. installed items
+  diff <[type:]name>    Show the local edits of a held item: its render
+                        against its files on disk (nothing if none is held)
   add [name] <spec>     Add and trust a source, then sync
   source list           List declared sources
   source remove <name>  Remove a source, then sync
@@ -24,14 +26,16 @@ Commands:
   trust <source>        Trust a project-declared source
 
 Options:
-  --scope <s>           user | project | all (default: all; sync, check, status)
+  --scope <s>           user | project | all (default: all; sync, check,
+                        status, diff)
   --project             Edit the project config instead of the user config
                         (add, install, uninstall, source remove)
   --path <dir>          add: offer only the skills beneath <dir> of the
                         source (repeatable; not with a link into a directory)
   --json                Machine-readable output
                         (sync, check, status, source list, available)
-  --force               sync: overwrite conflicting files with the render;
+  --force               sync: overwrite conflicting files with the render,
+                        and discard the local edits of held items;
                         source remove: remove even if items are installed
   --project-dir <dir>   Project root (default: git top level of cwd, else cwd)
   -h, --help            Show this help (anywhere; nothing else runs)

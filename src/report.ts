@@ -114,6 +114,25 @@ export interface ScopeReport {
   /** What the sync could not add to that file, or why it left it alone (spec §6.8); each also
    *  has its line in `warnings`. Absent when empty. */
   settingsSkipped?: string[];
+  /** Items of a target in `keepLocalEdits` whose files differ from the lock (spec §6.3, k309):
+   *  nothing of them written or deleted, their lock entries as they were. Each is also in
+   *  `unchanged` unless the sync would have removed it. Absent when empty. */
+  held?: HeldItem[];
+}
+
+/** An item held for its local edits (k309). */
+export interface HeldItem extends ItemChange {
+  /** The harness whose copy it is. */
+  target: Harness;
+  /** What differs from the lock, paths as the report shows them (Claude paths relative to `.claude`). */
+  paths: { path: string; change: "modified" | "deleted" | "added" }[];
+  /** The render differs from the lock entry: the source (or what renders it) moved since. */
+  sourceMoved: boolean;
+  /** The sync would have removed it: no longer declared, or now rendering empty. */
+  removal?: "undeclared" | "renders-empty";
+  /** First seen, or its render moved since it was last reported (spec §8): the hooks tell the
+   *  model about it; without it they stay quiet about the item. */
+  announce?: true;
 }
 
 export interface SettingsUpdate {
@@ -168,8 +187,30 @@ function isNotable(s: ScopeReport): boolean {
   return Boolean(
     s.added.length || s.updated.length || s.removed.length ||
     s.conflicts.length || s.overwritten.length || s.warnings.length || s.trustRequests.length ||
-    s.gitignoreUpdated?.length || s.settingsUpdated,
+    s.gitignoreUpdated?.length || s.settingsUpdated || s.held?.some((h) => h.announce),
   );
+}
+
+/** How `skilletor diff` names an item: a skill by its name, any other type as `type:name`. */
+export function diffOperand(it: { type: ItemType; name: string }): string {
+  return it.type === "skill" ? it.name : `${it.type}:${it.name}`;
+}
+
+/** A held item's paths: `.hermes/skills/foo/SKILL.md modified, .hermes/skills/foo/notes.md added`. */
+function heldPaths(h: HeldItem): string {
+  return h.paths.map((p) => `${p.path} ${p.change}`).join(", ");
+}
+
+/** The text report's line of a held item (k309), after `held (local edits): <key> — `. */
+function heldText(h: HeldItem): string {
+  const force = "(and overwrites every other conflict)";
+  if (h.removal) {
+    const why = h.removal === "undeclared" ? "no longer declared" : "renders empty now";
+    return `${heldPaths(h)}; ${why} — not removed until you decide: skilletor sync --force removes it with its edits ${force}`;
+  }
+  const moved = h.sourceMoved ? "the source changed too — not updated" : "the source is unchanged — kept";
+  return `${heldPaths(h)}; ${moved} until you decide: skilletor diff ${diffOperand(h)} shows the edits, ` +
+    `skilletor sync --force discards them ${force}`;
 }
 
 export function hasNotable(r: SyncReport): boolean {
@@ -186,7 +227,7 @@ export function reportText(r: SyncReport): string {
   const lines: string[] = [];
   for (const s of r.scopes) {
     // Skips and adoptions are informational: shown here, but not "notable" (the hook stays quiet).
-    if (!isNotable(s) && s.skipped.length === 0 && !s.adopted?.length) continue;
+    if (!isNotable(s) && s.skipped.length === 0 && !s.adopted?.length && !s.held?.length) continue;
     const skipped = new Set(s.skipped.map((it) => it.key));
     lines.push(`skilletor: ${s.scope} scope`);
     for (const it of s.added) lines.push(`  + ${it.key} (${activationOf(it, false)})`);
@@ -196,6 +237,7 @@ export function reportText(r: SyncReport): string {
     const removed = new Set(s.removed.map((it) => it.key));
     for (const it of s.skipped) if (!removed.has(it.key)) lines.push(`  · ${it.key} skipped (renders empty)`);
     for (const c of s.overwritten) lines.push(`  overwrote local change: ${c.path}`);
+    for (const h of s.held ?? []) lines.push(`  held (local edits): ${h.key} — ${heldText(h)}`);
     for (const c of s.conflicts) lines.push(`  conflict: ${c.path} ${conflictHint(c)}`);
     for (const t of s.trustRequests) lines.push(`  trust: source "${t.name}" (${backendLabel(t)}) — run: skilletor trust ${t.name}`);
     for (const g of s.gitignoreUpdated ?? []) lines.push(`  ${commitHint(g)}`);
@@ -205,6 +247,18 @@ export function reportText(r: SyncReport): string {
   for (const w of r.warnings ?? []) lines.push(`skilletor: warning: ${w}`);
   for (const n of r.notes ?? []) lines.push(`skilletor: note: ${n}`);
   return lines.map(displaySafe).join("\n");
+}
+
+/** A hook context line of a held item (k309), for the model: what it is, what changed, how to see
+ *  it – and for a Hermes item, Hermes' own record of who changed it. */
+function heldContext(scope: string, h: HeldItem): string {
+  const mark = h.target !== "claude" ? ` (${h.target})` : "";
+  const state = h.removal
+    ? `${h.removal === "undeclared" ? "no longer declared" : "renders empty now"}, so it is not removed`
+    : h.sourceMoved ? "the source changed too, so it gets no update" : "the source is unchanged";
+  const show = h.removal ? "" : ` Show the edits: skilletor diff ${diffOperand(h)}.`;
+  const ledger = h.target === "hermes" ? ` Who made them and when: hermes curator ledger --skill ${h.name}` : "";
+  return `held (local edits) in ${scope} scope: ${h.type} ${h.name}@${h.source}${mark} — ${heldPaths(h)}; ${state}.${show}${ledger}`.replace(/\.$/, "");
 }
 
 /** The commit hint for a `.gitignore` whose block sync created or changed (spec §6.4). */
@@ -256,6 +310,7 @@ export function reportHook(report: SyncReport, where?: string): { systemMessage?
     warnings += s.warnings.length + s.conflicts.length + s.trustRequests.length + s.overwritten.length;
   }
   const removed = r.scopes.reduce((n, s) => n + s.removed.length, 0);
+  const held = r.scopes.flatMap((s) => (s.held ?? []).filter((h) => h.announce).map((h) => ({ scope: s.scope, h })));
   const gitignores = r.scopes.flatMap((s) => [...s.gitignoreUpdated ?? [], ...(s.settingsUpdated ? [s.settingsUpdated.path] : [])]);
 
   const at = where ? ` in ${where}` : "";
@@ -263,6 +318,7 @@ export function reportHook(report: SyncReport, where?: string): { systemMessage?
   if (changed.length) counts.push(`${changed.length} item(s) updated`);
   if (removed) counts.push(`${removed} removed`);
   if (warnings) counts.push(`${warnings} warning(s)`);
+  if (held.length) counts.push(`${held.length} item(s) held (local edits)`);
   const parts = counts.length ? [`${counts.join(", ")}${at}`] : [];
   if (gitignores.length) {
     parts.push(`${gitignores.join(", ")} updated${counts.length ? "" : at} — commit ${gitignores.length > 1 ? "them" : "it"}`);
@@ -287,6 +343,13 @@ export function reportHook(report: SyncReport, where?: string): { systemMessage?
     for (const g of s.gitignoreUpdated ?? []) ctx.push(`- ${commitHint(g)}`);
     if (s.settingsUpdated) ctx.push(`- ${settingsHint(s.settingsUpdated)}`);
     for (const w of s.warnings) ctx.push(`- warning: ${w}`);
+  }
+  // Held items (k309), first seen or moved since: what they are, then once what the model is to do.
+  for (const { scope, h } of held) ctx.push(`- ${heldContext(scope, h)}`);
+  if (held.length) {
+    ctx.push("- skilletor keeps held items as they are, without updates, until the user decides. Tell the user about them and let " +
+      "them decide; do not revert, merge or discard the edits yourself. Discarding them is: skilletor sync --force " +
+      "(it also overwrites every other conflict)");
   }
   return { systemMessage, additionalContext: ctx.length ? ctx.map(displaySafe).join("\n") : undefined };
 }

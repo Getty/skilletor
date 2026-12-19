@@ -1,0 +1,55 @@
+{
+  "scopes": [
+    {
+      "bundles": [],
+      "declared": [
+        {
+          "installed": true,
+          "key": "hermes:skills/greet",
+          "source": "shared"
+        },
+        {
+          "installed": true,
+          "key": "hermes:skills/tidy",
+          "source": "shared"
+        }
+      ],
+      "held": [
+        {
+          "key": "hermes:skills/greet",
+          "paths": [
+            {
+              "change": "added",
+              "path": ".hermes/skills/greet/notes.md"
+            },
+            {
+              "change": "modified",
+              "path": ".hermes/skills/greet/SKILL.md"
+            }
+          ]
+        },
+        {
+          "key": "hermes:skills/old",
+          "paths": [
+            {
+              "change": "added",
+              "path": ".hermes/skills/old/learned.md"
+            }
+          ]
+        }
+      ],
+      "orphans": [
+        "hermes:skills/old"
+      ],
+      "scope": "user",
+      "sourceVersions": {
+        "shared": "git:1c97366"
+      },
+      "targets": [
+        "hermes"
+      ],
+      "trustRequests": [],
+      "wildcards": []
+    }
+  ]
+}

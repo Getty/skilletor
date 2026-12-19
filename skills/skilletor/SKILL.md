@@ -1,6 +1,6 @@
 ---
 name: skilletor
-description: "skilletor CLI — installs and updates skills, agents and rules from remote sources for Claude Code, Codex and Hermes Agent. Use when adding a source, installing/uninstalling a skill/agent/rule, all of a type or a name pattern (`*@source`, `perl-*@source`) from a source, writing or installing a bundle (`bundles/<name>.yaml`, `bundle:name@source`, `install.bundles`), switching an item on/off per project via vars, editing a skilletor.json or its `targets`, shipping a rendered skill inside a plugin repo (`\"into\": \"plugin\"`), running sync/check/status, a skilletor hook printing a `getty-bun: ` or `agent-bun-runtime: ` line or failing or hanging on its first start (Bun runtime, `~/.getty`), a worktree or other checkout missing its installed skills, agents or rules (agent spawn denied for unknown skills), asking 'where does this skill come from' or 'why did this file change', or before editing a file skilletor manages (including skilletor-rules.md and the skilletor pointer block in AGENTS.md)."
+description: "skilletor CLI — installs skills, agents and rules from remote sources for Claude Code, Codex and Hermes Agent. Use when adding a source, installing/uninstalling a skill/agent/rule or a name pattern (`*@source`, `perl-*@source`), writing or installing a bundle (`bundles/<name>.yaml`, `bundle:name@source`, `install.bundles`), switching an item on/off per project via vars, editing a skilletor.json or its `targets`, shipping a rendered skill inside a plugin repo (`\"into\": \"plugin\"`), running sync/check/status/diff, a `held (local edits)` report (a skill edited in place, e.g. by Hermes), a skilletor hook printing a `getty-bun: ` or `agent-bun-runtime: ` line, failing or hanging on its first start (Bun runtime, `~/.getty`), a worktree or other checkout missing its installed skills, agents or rules (agent spawn denied for unknown skills), asking 'where does this skill come from' or 'why did this file change', or before editing a file skilletor manages (also skilletor-rules.md, the skilletor block in AGENTS.md)."
 ---
 
 # skilletor — remote skills, agents and rules for Claude Code, Codex and Hermes Agent
@@ -25,10 +25,10 @@ description: "skilletor CLI — installs and updates skills, agents and rules fr
 ## Do not hand-edit a managed file — change it in the source
 
 Files skilletor owns are **build artifacts**: every `sync` re-renders them from the source
-and overwrites local edits (the report names each). Edit the item **in its source**, commit,
-push, then `sync` — a source pinned to a tag or commit needs its `ref` set to the new one first.
-Sources are git URLs (GitHub: `https://` with a `ref`; else the real remote). Testing unpushed
-work through a `local` source in `skilletor.local.json`:
+and overwrites local edits (the report names each) unless held (below). Edit the item **in
+its source**, commit, push, then `sync` — a source pinned to a tag or commit needs its `ref`
+set to the new one first. Sources are git URLs (GitHub: `https://` with a `ref`; else the
+real remote). Testing unpushed work through a `local` source in `skilletor.local.json`:
 [references/sources.md](references/sources.md) § Testing unpublished work.
 
 | Type (under `~` or the project root) | Claude Code | Codex (`$CODEX_HOME` defaults to `~/.codex`) |
@@ -45,10 +45,14 @@ A file is managed when its path is in `<scope>/.claude/skilletor.lock.json` (Cod
 check the lock before editing; files not in it are yours. In `AGENTS.md` only the block
 between `<!-- skilletor:begin -->` and `<!-- skilletor:end -->` is managed; in a `.gitignore`
 and the project's `.worktreeinclude` only the one between `# >>> skilletor >>>` and
-`# <<< skilletor <<<`. A conflict blocks the
-whole item, and `sync --force` can **delete** the user's own files: read
+`# <<< skilletor <<<`.
+
+**`held (local edits)`**: an item edited in place on a target `keepLocalEdits` names is kept
+as it is — no update, no removal. Tell the user and let them decide (`skilletor diff <name>`
+shows the edits); do not revert, merge or discard them yourself. A conflict blocks the whole
+item, and `sync --force` discards held edits and can **delete** the user's own files: read
 [references/sync.md](references/sync.md) before forcing, and when a report shows a conflict,
-a partial item, an overlap or `git rm --cached` warning, or a due `check`.
+a held or partial item, an overlap or `git rm --cached` warning, or a due `check`.
 
 ## Commands
 
@@ -61,7 +65,8 @@ skilletor install <item>... [--project]   # name@source (type:name@source if amb
 skilletor install 'rule:*@shared' 'skill:perl-*@shared'   # wildcard/pattern: type prefix required, quote it
 skilletor uninstall <item>... [--project] # [type:]name@source (no type: every list); wildcards, bundle: as written
 skilletor sync | check | status           # --scope user|project|all, --json, --project-dir <dir>
-skilletor sync --force                    # overwrite files reported as conflicts with the render
+skilletor sync --force                    # overwrite conflicts with the render, discard held items' edits
+skilletor diff [type:]<name> [--scope …]  # held item: render (a/) against disk (b/); not held: no output
 skilletor trust <source>                  # confirm a project-declared source (shows the backend it trusts)
 ```
 
@@ -110,6 +115,8 @@ project targets leave that scope untouched. Details: [references/sync.md](refere
   HEAD; `url` is `https://` only. `ref` and `path` merge project < user < local, replaced whole.
 - `gitignore` (default true: commit `skilletor.json` and each `.gitignore` the report names)
   and `checkInterval` (user file only): [references/sync.md](references/sync.md).
+- `keepLocalEdits` (any file; project: local > project > user): a list of `claude`, `codex`,
+  `hermes`, or `true`/`false`; default `["hermes"]` (Hermes' agent patches its own skills).
 - `targets` (any of `claude`, `codex`, `hermes`): user file = machine allowlist and user-scope
   set; a project's come from local `targets` > committed `targets` > local harness evidence,
   inside that allowlist. Detection, evidence, fresh checkouts:

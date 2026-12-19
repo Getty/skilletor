@@ -1,0 +1,5 @@
+user scope (hermes):
+  ✓ hermes:skills/greet @shared (held (local edits): .hermes/skills/greet/SKILL.md modified, .hermes/skills/greet/notes.md added)
+  ✓ hermes:skills/tidy @shared
+  ? hermes:skills/old (in lock, not declared; held (local edits): .hermes/skills/old/learned.md added)
+project scope (hermes):

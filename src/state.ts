@@ -281,6 +281,33 @@ export class State {
     this.writeJson("render-inputs.json", all);
   }
 
+  // ---- held -----------------------------------------------------------------
+
+  /** The items the last sync of a scope (keyed by its lock path) held for their local edits
+   *  (spec §6.3, k309), each with the mark of what it was reported with – its render's hash, or
+   *  the removal it waits for. A report whose mark differs is new: the hooks announce it (spec §8);
+   *  `check` counts no drift of these keys. A malformed entry counts as none. */
+  held(scopeKey: string): Record<string, string> {
+    const record = this.readJson("held.json")[scopeKey];
+    const out: Record<string, string> = {};
+    if (record === null || typeof record !== "object" || Array.isArray(record)) return out;
+    for (const [key, mark] of Object.entries(record as Record<string, unknown>)) if (typeof mark === "string") setOwn(out, key, mark);
+    return out;
+  }
+
+  /** Replace a scope's held items, dropping the records of scopes that are gone (k255, as
+   *  `putSourcesRead`); the file is written only when it changes. */
+  putHeld(scopeKey: string, marks: Record<string, string>): void {
+    const all = this.readJson("held.json");
+    const next: Record<string, string> = {};
+    for (const key of Object.keys(marks).sort()) setOwn(next, key, marks[key]!);
+    const dropped = dropGoneScopes(all, scopeKey);
+    if (!dropped && JSON.stringify(all[scopeKey] ?? {}) === JSON.stringify(next)) return;
+    if (Object.keys(next).length > 0) setOwn(all, scopeKey, next);
+    else delete all[scopeKey];
+    this.writeJson("held.json", all);
+  }
+
   // ---- Hermes home ----------------------------------------------------------
 
   /** The Hermes home the user scope's `hermes:` entries live under, when it is not the

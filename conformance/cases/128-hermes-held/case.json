@@ -1,0 +1,92 @@
+{
+  "description": "Hermes keeps local edits (k309, keepLocalEdits default [\"hermes\"]): a lock an earlier sync left, greet's SKILL.md edited in ~/.hermes and a notes.md beside it while its source moved on, old no longer declared with a file Hermes added: the sync holds both \u2013 files and lock entries as they were, reported with their paths, greet's source moved, old not removed \u2013 and installs tidy; check counts neither; status names them. Through the CLI: the sync's text and --json, status, diff of greet (render against disk), nothing for tidy (not held), a warning for old (no render), exit 2 for an unknown name. sync --force then overwrites greet (notes.md stays) and removes old's own files (learned.md stays).",
+  "git": {
+    "shared": {
+      "url": "https://conformance.invalid/shared.git",
+      "commits": [
+        {
+          "tree": "sources/shared"
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "id": "sync",
+      "op": "sync",
+      "tree": true
+    },
+    {
+      "id": "check",
+      "op": "check"
+    },
+    {
+      "id": "status",
+      "op": "status"
+    },
+    {
+      "id": "cli-sync",
+      "op": "cli",
+      "argv": [
+        "sync"
+      ]
+    },
+    {
+      "id": "cli-sync-json",
+      "op": "cli",
+      "argv": [
+        "sync",
+        "--json"
+      ]
+    },
+    {
+      "id": "cli-status",
+      "op": "cli",
+      "argv": [
+        "status"
+      ]
+    },
+    {
+      "id": "cli-diff",
+      "op": "cli",
+      "argv": [
+        "diff",
+        "greet"
+      ]
+    },
+    {
+      "id": "cli-diff-not-held",
+      "op": "cli",
+      "argv": [
+        "diff",
+        "tidy"
+      ]
+    },
+    {
+      "id": "cli-diff-undeclared",
+      "op": "cli",
+      "argv": [
+        "diff",
+        "old"
+      ]
+    },
+    {
+      "id": "cli-diff-unknown",
+      "op": "cli",
+      "argv": [
+        "diff",
+        "nope"
+      ]
+    },
+    {
+      "id": "sync-force",
+      "op": "sync",
+      "force": true,
+      "tree": true
+    },
+    {
+      "id": "check-after-force",
+      "op": "check"
+    }
+  ]
+}

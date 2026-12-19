@@ -1,0 +1,18 @@
+{
+  "hermes:skills/greet": {
+    "source": "shared",
+    "version": "git:1c97366",
+    "files": {
+      "skills/greet/.gitignore": "sha256:fc8e72cc019d4536c45df00567078e36003f1d7183747e03283549741c3424c9",
+      "skills/greet/SKILL.md": "sha256:d3d0f730851cb2c8405a10b2084a02ab9e83e59f9a8eb9a4a15586aee9b90f26"
+    }
+  },
+  "hermes:skills/tidy": {
+    "source": "shared",
+    "version": "git:1c97366",
+    "files": {
+      "skills/tidy/.gitignore": "sha256:fc8e72cc019d4536c45df00567078e36003f1d7183747e03283549741c3424c9",
+      "skills/tidy/SKILL.md": "sha256:fefdd698d92016b7c60607ca1916468d7ff2b2a1ba6094fb5a0cfa13cfebaca3"
+    }
+  }
+}

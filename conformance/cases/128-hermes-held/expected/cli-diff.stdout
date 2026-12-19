@@ -1,0 +1,14 @@
+# hermes:skills/greet (user scope): a/ is the current render, b/ the files in .hermes/skills/greet
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -2,5 +2,4 @@
+ name: greet
+ description: Greets the user
+ ---
+-Say hello first.
+-Then ask what the user needs.
++Say hello first, by name.
+--- /dev/null
++++ b/notes.md
+@@ -0,0 +1 @@
++The user prefers short answers.

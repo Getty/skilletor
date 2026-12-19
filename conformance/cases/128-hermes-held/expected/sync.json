@@ -1,0 +1,67 @@
+{
+  "scopes": [
+    {
+      "added": [
+        {
+          "key": "hermes:skills/tidy",
+          "name": "tidy",
+          "source": "shared",
+          "type": "skill"
+        }
+      ],
+      "conflicts": [],
+      "held": [
+        {
+          "announce": true,
+          "key": "hermes:skills/greet",
+          "name": "greet",
+          "paths": [
+            {
+              "change": "added",
+              "path": ".hermes/skills/greet/notes.md"
+            },
+            {
+              "change": "modified",
+              "path": ".hermes/skills/greet/SKILL.md"
+            }
+          ],
+          "source": "shared",
+          "sourceMoved": true,
+          "target": "hermes",
+          "type": "skill"
+        },
+        {
+          "announce": true,
+          "key": "hermes:skills/old",
+          "name": "old",
+          "paths": [
+            {
+              "change": "added",
+              "path": ".hermes/skills/old/learned.md"
+            }
+          ],
+          "removal": "undeclared",
+          "source": "shared",
+          "sourceMoved": false,
+          "target": "hermes",
+          "type": "skill"
+        }
+      ],
+      "overwritten": [],
+      "removed": [],
+      "scope": "user",
+      "skipped": [],
+      "trustRequests": [],
+      "unchanged": [
+        {
+          "key": "hermes:skills/greet",
+          "name": "greet",
+          "source": "shared",
+          "type": "skill"
+        }
+      ],
+      "updated": [],
+      "warnings": []
+    }
+  ]
+}

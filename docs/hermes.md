@@ -48,6 +48,18 @@ to load a name it finds in both directories. So while `codex` is an active targe
 project, skilletor installs no second copy under `.hermes/skills` there (and removes one it
 installed before); the note says so. That copy is rendered with `harness == "codex"`.
 
+## Skills Hermes changes
+
+Hermes' agent and curator patch the skills they use. skilletor leaves such a skill as it is –
+**held**: no update, no removal, its lock entry unchanged – and says so in every sync report,
+in `status`, and once in the session's context (again when its source moves), with
+`hermes curator ledger --skill <name>` for who changed it and when. `skilletor diff <name>` shows
+the edits against the current render; `skilletor sync --force` discards them. Hermes' own
+`.usage.json` and ledger files live beside the skills, not in them, and are no edits. This is
+`keepLocalEdits`' default `["hermes"]`
+([Local edits](configuration.md#local-edits-keeplocaledits),
+[Edited in place](usage.md#edited-in-place-held-not-overwritten)).
+
 ## The Hermes home
 
 User-scope skills go to one Hermes home. Which one:
@@ -61,8 +73,8 @@ User-scope skills go to one Hermes home. Which one:
 So a Hermes started with a home of its own (a service unit, a development home) is served
 by every later sync, also by the one a Claude Code or Codex session start runs: you need
 the plugin below only where Hermes is the one harness that runs. A sync under **another**
-home moves the skills: it deletes what skilletor installed in the old home and installs
-in the new one, and warns once. One home at a time — two Hermes profiles that both enable
+home moves the skills: it deletes what skilletor installed in the old home – but a skill with
+local edits, which stays there as it is – and installs in the new one, and warns once. One home at a time — two Hermes profiles that both enable
 the plugin move the user-scope skills back and forth; enable it in one.
 
 ## The plugin under Hermes

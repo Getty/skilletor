@@ -572,3 +572,54 @@ test("a real turn: `hermes chat -q` syncs at the session's start and the model r
     stub.close();
   }
 });
+
+// k309: Hermes edits a skill skilletor installed – with its own skill_manage tool, the way its
+// agent and curator do – while the skill's source moves on. Asserts: the plugin's first turn tells
+// the model about the hold once, naming the Hermes ledger command (which this Hermes has); a CLI
+// sync keeps the edit and the lock entry and says why; Hermes still serves the edited skill;
+// `skilletor diff` shows the render against it; `sync --force` then puts the render back.
+test("a skill Hermes edits in place is held: the sync keeps the edit, Hermes still serves it, diff shows it", { skip }, () => {
+  const m = machine();
+  m.installPlugin("link");
+  m.skill("sk-held");
+  m.declare(["sk-held"]);
+  assert.equal(m.skilletor(["sync"]).status, 0);
+  const at = join(m.hermesHome, "skills", "sk-held", "SKILL.md");
+  const lock = () => readFileSync(join(m.home, ".claude", "skilletor.lock.json"), "utf8");
+  const locked = lock();
+
+  const patched = m.python(`
+from tools.skill_manager_tool import skill_manage
+out["patch"] = json.loads(skill_manage("patch", "sk-held", old_string="BODY", new_string="BODY, as Hermes learned it"))
+`);
+  assert.equal(patched.patch.success, true, JSON.stringify(patched.patch));
+  const edited = SKILL("sk-held", "BODY, as Hermes learned it");
+  assert.equal(readFileSync(at, "utf8"), edited);
+  m.skill("sk-held", "NEW");
+
+  const out = m.python(`out["s"] = [session_start("s1"), turn("s1")]; out["again"] = [session_start("s2"), turn("s2")]`);
+  assert.deepEqual(out.s[0], []);
+  assert.equal(out.s[1].length, 1);
+  assert.match(out.s[1][0].context, new RegExp(
+    "^- held \\(local edits\\) in user scope: skill sk-held@mine \\(hermes\\) — \\S+/skills/sk-held/SKILL\\.md modified; " +
+    "the source changed too, so it gets no update\\. Show the edits: skilletor diff sk-held\\. " +
+    "Who made them and when: hermes curator ledger --skill sk-held\\n- skilletor keeps held items as they are", "m"));
+  assert.deepEqual(out.again, [[], []], "announced once");
+  assert.equal(readFileSync(at, "utf8"), edited);
+  assert.equal(lock(), locked, "the lock entry stays as it was");
+
+  const sync = m.skilletor(["sync"]);
+  assert.equal(sync.status, 0, sync.stderr);
+  assert.match(sync.stdout, /^ {2}held \(local edits\): hermes:skills\/sk-held — \S+\/skills\/sk-held\/SKILL\.md modified; the source changed too — not updated until you decide: skilletor diff sk-held shows the edits, /m);
+  const view = m.python("out.update(listing())", m.project, { VIEW: "sk-held" });
+  assert.deepEqual([view.views["sk-held"].success, view.views["sk-held"].content], [true, edited]);
+  const ledger = m.hermes(["curator", "ledger", "--skill", "sk-held"]);
+  assert.equal(ledger.status, 0, ledger.stderr);
+
+  const diff = m.skilletor(["diff", "sk-held"]);
+  assert.equal(diff.status, 0, diff.stderr);
+  assert.match(diff.stdout, /^--- a\/SKILL\.md\n\+\+\+ b\/SKILL\.md\n@@ [^\n]+ @@\n(?: [^\n]*\n)*-NEW\n\+BODY, as Hermes learned it\n/m);
+
+  assert.equal(m.skilletor(["sync", "--force"]).status, 0);
+  assert.equal(readFileSync(at, "utf8"), SKILL("sk-held", "NEW"));
+});

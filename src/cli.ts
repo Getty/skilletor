@@ -10,9 +10,9 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { isAbsolute, join, resolve } from "node:path";
 import { claudeConfigDirOf } from "./fsutil.ts";
-import { sync, check, status, type EngineContext } from "./engine.ts";
+import { sync, check, diffItems, status, type EngineContext } from "./engine.ts";
 import { backendLabel, displaySafe, reportJson, reportText, type SyncReport } from "./report.ts";
-import { ConfigError } from "./config.ts";
+import { ConfigError, ITEM_TYPES, type ItemType } from "./config.ts";
 import {
   cmdAdd, cmdAvailable, cmdInstall, cmdSourceList, cmdSourceRemove, cmdTrust, cmdUninstall, configPath, type Prompter,
 } from "./commands.ts";
@@ -34,6 +34,8 @@ Commands:
   sync                  Reconcile installed items with the config
   check                 Report whether a sync is due (writes nothing)
   status                Show declared vs. installed items
+  diff <[type:]name>    Show the local edits of a held item: its render
+                        against its files on disk (nothing if none is held)
   add [name] <spec>     Add and trust a source, then sync
   source list           List declared sources
   source remove <name>  Remove a source, then sync
@@ -50,14 +52,16 @@ Commands:
   trust <source>        Trust a project-declared source
 
 Options:
-  --scope <s>           user | project | all (default: all; sync, check, status)
+  --scope <s>           user | project | all (default: all; sync, check,
+                        status, diff)
   --project             Edit the project config instead of the user config
                         (add, install, uninstall, source remove)
   --path <dir>          add: offer only the skills beneath <dir> of the
                         source (repeatable; not with a link into a directory)
   --json                Machine-readable output
                         (sync, check, status, source list, available)
-  --force               sync: overwrite conflicting files with the render;
+  --force               sync: overwrite conflicting files with the render,
+                        and discard the local edits of held items;
                         source remove: remove even if items are installed
   --project-dir <dir>   Project root (default: git top level of cwd, else cwd)
   -h, --help            Show this help (anywhere; nothing else runs)
@@ -88,6 +92,7 @@ const ACCEPTED: Record<string, string[]> = {
   sync: ["--scope", "--json", "--force"],
   check: ["--scope", "--json"],
   status: ["--scope", "--json"],
+  diff: ["--scope"],
   add: ["--project", "--path"],
   "source list": ["--json"],
   "source remove": ["--project", "--force"],
@@ -138,6 +143,7 @@ const OPERANDS: Record<string, { min: number; max: number; missing?: string; nam
   sync: { min: 0, max: 0 },
   check: { min: 0, max: 0 },
   status: { min: 0, max: 0 },
+  diff: { min: 1, max: 1, missing: "diff needs an item ([type:]name)", named: true },
   add: { min: 1, max: 2, missing: "add needs a source spec" },
   "source list": { min: 0, max: 0 },
   "source remove": { min: 1, max: 1, missing: "source remove needs a name", named: true },
@@ -213,11 +219,14 @@ function statusText(report: ReturnType<typeof status>): string {
     // Name the targets unless they are just claude (output unchanged for Claude-only users).
     const claudeOnly = s.targets.length === 1 && s.targets[0] === "claude";
     lines.push(claudeOnly ? `${s.scope} scope:` : `${s.scope} scope (${s.targets.join(", ") || "no targets"}):`);
+    // Local edits a sync keeps (k309), after the item they belong to.
+    const held = new Map((s.held ?? []).map((h) => [h.key, `held (local edits): ${h.paths.map((p) => `${p.path} ${p.change}`).join(", ")}`]));
     for (const d of s.declared) {
       const mark = d.installed ? "✓" : d.skipped ? "-" : "·";
       const note = (d.skipped ? " (skipped: renders empty)" : "") +
         (d.partial ? " (partial: the last sync stopped midway)" : "") +
-        (d.skillsMissing ? ` (skills not installed: ${d.skillsMissing.join(", ")})` : "");
+        (d.skillsMissing ? ` (skills not installed: ${d.skillsMissing.join(", ")})` : "") +
+        (held.has(d.key) ? ` (${held.get(d.key)})` : "");
       lines.push(`  ${mark} ${d.key} @${d.source}${d.via ? ` via ${d.via}` : ""}${note}`);
     }
     for (const w of s.wildcards) {
@@ -225,12 +234,23 @@ function statusText(report: ReturnType<typeof status>): string {
       lines.push(`  * ${w.type}s/${pattern} @${w.source} (${w.installed} installed)`);
     }
     for (const b of s.bundles) lines.push(`  * bundle:${b.name}@${b.source} (${b.installed} installed)`);
-    for (const o of s.orphans) lines.push(`  ? ${o} (in lock, not declared)`);
+    for (const o of s.orphans) lines.push(`  ? ${o} (in lock, not declared${held.has(o) ? `; ${held.get(o)}` : ""})`);
     for (const t of s.trustRequests) lines.push(`  trust: ${t.name} (${backendLabel(t)})`);
   }
   if (report.projectIsHome) lines.push("project scope: none (the project directory is the home directory)");
   for (const w of report.warnings ?? []) lines.push(`warning: ${w}`);
   return lines.map(displaySafe).join("\n");
+}
+
+/** `diff`'s operand (k309): `name` or `type:name`, a type of ITEM_TYPES. */
+function itemOperand(operand: string): { type?: ItemType; name: string } | { error: string } {
+  const colon = operand.indexOf(":");
+  if (colon === -1) return { name: operand };
+  const type = operand.slice(0, colon);
+  const name = operand.slice(colon + 1);
+  if (!(ITEM_TYPES as readonly string[]).includes(type)) return { error: `diff: unknown item type ${type} in ${operand} (skill, agent or rule)` };
+  if (name === "") return { error: "diff needs an item ([type:]name)" };
+  return { type: type as ItemType, name };
 }
 
 /** Write display lines, each escaped whole (spec §8): a name, an address or a description a
@@ -325,6 +345,22 @@ export async function run(argv: string[]): Promise<number> {
         const r = status(ctx, { scope: flags.scope });
         if (r.error) return configFailed(flags.json ? JSON.stringify(r, null, 2) : statusText(r));
         printText(process.stdout, flags.json ? JSON.stringify(r, null, 2) : statusText(r));
+        return 0;
+      }
+      case "diff": {
+        const item = itemOperand(flags.rest[0]!);
+        if ("error" in item) {
+          printLines(process.stderr, [`skilletor: ${item.error}`]);
+          return 2;
+        }
+        const r = await diffItems(ctx, item, { scope: flags.scope });
+        if (r.error) return configFailed(`skilletor: config error — ${r.error}`);
+        for (const w of r.warnings) printLines(process.stderr, [`skilletor: warning: ${w}`]);
+        if (r.unknown) {
+          printLines(process.stderr, [`skilletor: no item ${flags.rest[0]} is declared or installed${flags.scope === "all" ? "" : ` in the ${flags.scope} scope`}`]);
+          return 2;
+        }
+        if (r.items.length) printText(process.stdout, r.items.map((i) => i.diff).join("\n").replace(/\n$/, ""));
         return 0;
       }
       case "add": {

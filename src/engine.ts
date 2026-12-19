@@ -33,7 +33,8 @@ import { sweepUrlCache, urlCacheName, UrlSource } from "./sources/url.ts";
 import type { Source, SourceLocation } from "./sources/types.ts";
 import { scan, type Catalog, type CatalogItem } from "./catalog.ts";
 import { build, executables, rendersEmpty, type RenderContext } from "./render.ts";
-import { apply, isValidItemName, type PlanItem } from "./apply.ts";
+import { apply, heldEdits, isValidItemName, localEdits, renderVsDisk, type LocalEdit, type PlanItem } from "./apply.ts";
+import { unifiedDiff } from "./unidiff.ts";
 import { readLock, writeLock, type Lock, type LockEntry, type SkipReason } from "./lock.ts";
 import { State, type SourceRead } from "./state.ts";
 import {
@@ -43,7 +44,7 @@ import {
 import { skillsWarning, missingSkills, skillRoots, type SkillsMissing } from "./agent-skills.ts";
 import { planClaudeSettings, type SettingsPlan } from "./claudesettings.ts";
 import {
-  emptyScopeReport, keyToTypeName, type ItemChange, type ScopeReport, type SyncReport, type TrustRequest,
+  emptyScopeReport, keyToTypeName, type HeldItem, type ItemChange, type ScopeReport, type SyncReport, type TrustRequest,
 } from "./report.ts";
 
 export interface EngineContext {
@@ -574,8 +575,12 @@ async function syncInner(ctx: EngineContext, opts: SyncOptions, state: State): P
   const noCopy: NoCopy[] = []; // what an active harness got no copy of, named once per run
   if (sel === "user" || sel === "all") {
     report.scopes.push(await syncScope(ctx, config, config.user, "user", targets.user, opts, state, resolveSource, noCopy));
-    // The record lives while Hermes is a target (spec §16.2); its entries went with it.
-    if (!targets.user.includes("hermes")) state.putHermesHome(undefined);
+    // The record lives while Hermes is a target (spec §16.2); its entries went with it – but for
+    // those held for their local edits (k309), which still live under the recorded home.
+    const userLock = readLock(join(targetDirOf(ctx, "user"), "skilletor.lock.json"));
+    if (!targets.user.includes("hermes") && !Object.keys(userLock).some((key) => parseLockKey(key).harness === "hermes")) {
+      state.putHermesHome(undefined);
+    }
   }
   if ((sel === "project" || sel === "all") && config.project) {
     if (targets.projectUnresolved) {
@@ -693,6 +698,8 @@ async function syncScopeRun(
   /** `resolveItems` (k143): collect what the scope resolves to here, then stop before anything
    *  is built or written – the report holds the warnings and trust requests up to that point. */
   collect?: ScopeResolution,
+  /** `diffItems` (k309): build the plan, hand it over here, then stop before anything is written. */
+  preview?: (p: PlanPreview) => void,
 ): Promise<ScopeReport> {
   const rep = emptyScopeReport(scope);
   const targetDir = targetDirOf(ctx, scope);
@@ -701,7 +708,9 @@ async function syncScopeRun(
   // Hermes no target: its entries go as an inactive target's, from the home they were synced under.
   if (scope === "user" && !harnesses.includes("hermes")) rc.hermesHome = recordedHermesHome(ctx);
   const lockPath = join(targetDir, "skilletor.lock.json");
-  if (scope === "user" && !collect) moveHermesHome(ctx, state, targetDir, rc, harnesses, rep.warnings);
+  if (scope === "user" && !collect && !preview) {
+    moveHermesHome(ctx, state, targetDir, rc, harnesses, rep.warnings, !opts.force && (scopeCfg.keepLocalEdits ?? []).includes("hermes"));
+  }
   const oldLock = readLock(lockPath);
   const gitignoreOn = scopeCfg.gitignore !== false;
   // Read once, when the first item renders: every item renders with the same, and the record
@@ -1092,6 +1101,16 @@ async function syncScopeRun(
     collectSources(collect, ctx, sources, resolved, catalogs, rep);
     return rep;
   }
+  /** Does a lock key keep its local edits (k309)? A harness's key whose harness the scope's
+   *  `keepLocalEdits` names; a plugin item (k286), a file of the repository, never. */
+  const keepsEdits = (key: string): boolean => {
+    const h = parseLockKey(key).harness;
+    return !isPluginKey(key) && h !== undefined && (scopeCfg.keepLocalEdits ?? []).includes(h);
+  };
+  if (preview) {
+    preview({ plan, oldLock, keep, keepsEdits, rootOf: (key) => rootOfKey(rc, key) ?? targetDir, explicit: scopeCfg.install });
+    return rep;
+  }
   // Past its deadline (spec §8): this scope's apply does not begin. Earlier scopes may already
   // have completed; from here on the scope's remaining work is local.
   if (ctx.deadline !== undefined && Date.now() > ctx.deadline) {
@@ -1105,7 +1124,7 @@ async function syncScopeRun(
   };
 
   const result = apply(plan, {
-    targetDir, force: opts.force, keep, rootOf: (key) => rootOfKey(rc, key) ?? targetDir,
+    targetDir, force: opts.force, keep, rootOf: (key) => rootOfKey(rc, key) ?? targetDir, keepLocalEdits: keepsEdits,
   });
 
   // Codex rules (spec §14.8): the rules file and the AGENTS.md pointer, from the new lock.
@@ -1211,6 +1230,29 @@ async function syncScopeRun(
   for (const l of result.leftInPlace) {
     rep.warnings.push(`${shown(l).path} is a symbolic link: files of ${l.key} behind it left in place (never deleted through a link)`);
   }
+  // Held for their local edits (k309): reported each sync, announced to the hooks when first seen
+  // or when what the item renders to moved since it was reported (its mark).
+  const marks = state.held(lockPath);
+  const heldNow: Record<string, string> = {};
+  for (const h of result.held) {
+    const output = plan.find((p) => p.key === h.key)?.output;
+    const mark = h.removal ? `removal:${h.removal}` : renderMark(output ?? new Map());
+    heldNow[h.key] = mark;
+    const harness = parseLockKey(h.key).harness!;
+    const item: HeldItem = {
+      ...toChange(h.key), target: harness, paths: h.paths.map((e) => ({ path: shown({ key: h.key, path: e.path }).path, change: e.change })),
+      sourceMoved: h.sourceMoved,
+    };
+    if (h.removal) item.removal = h.removal;
+    if (marks[h.key] !== mark) item.announce = true;
+    (rep.held ??= []).push(item);
+  }
+  // One this sync did not reach (its source unreadable) keeps its mark: no announcement anew later.
+  const planned = new Set(plan.map((p) => p.key));
+  for (const [key, mark] of Object.entries(marks)) {
+    if (!(key in heldNow) && !planned.has(key) && finalLock[key] && !result.removed.includes(key)) heldNow[key] = mark;
+  }
+  state.putHeld(lockPath, heldNow);
 
   // Skills check (spec §6.7): every agent the lock holds now, from its installed file.
   const skills = skillsOf(ctx, scope, finalLock);
@@ -1247,6 +1289,52 @@ async function syncScopeRun(
     state.putRenderInputs(lockPath, renderInputsHash(inputsOf()));
   }
   return rep;
+}
+
+/** A scope's installed items with local edits on a target its `keepLocalEdits` names (k309), as the
+ *  lock and the disk say now – what a sync would hold, short of edits that match the new render. */
+function heldOf(ctx: EngineContext, scope: ScopeName, scopeCfg: ScopeConfig, lock: Lock): NonNullable<StatusReport["scopes"][number]["held"]> {
+  const keeps = scopeCfg.keepLocalEdits ?? [];
+  if (keeps.length === 0) return [];
+  const rc = rootContextOf(ctx, scope);
+  const targetDir = targetDirOf(ctx, scope);
+  const base = baseOf(ctx, scope);
+  const out: NonNullable<StatusReport["scopes"][number]["held"]> = [];
+  for (const [key, entry] of Object.entries(lock)) {
+    const h = parseLockKey(key).harness;
+    if (isPluginKey(key) || h === undefined || !keeps.includes(h) || entry.skipped || entry.block || entry.partial) continue;
+    const root = rootOfKey(rc, key) ?? targetDir;
+    const edits = localEdits(key, root, entry);
+    if (edits.length === 0) continue;
+    out.push({ key, paths: edits.map((e) => ({ path: shownPath(base, targetDir, root, e.path), change: e.change })) });
+  }
+  return out;
+}
+
+/** A path of an item for a report: Claude paths relative to `.claude`, other roots named relative to
+ *  the scope base (`.agents/…`), absolute outside it. */
+function shownPath(base: string, targetDir: string, root: string, path: string): string {
+  if (root === targetDir) return path;
+  const rel = relative(base, join(root, path));
+  return rel.startsWith("..") || isAbsolute(rel) ? join(root, path) : toPosix(rel);
+}
+
+/** What a held item's announcement is keyed on (k309): the hash of what it renders to. */
+function renderMark(output: Map<string, Buffer>): string {
+  const lines = [...output].map(([rel, buf]) => `${rel}\0${hashBuffer(buf)}`).sort();
+  return hashBuffer(Buffer.from(lines.join("\n"), "utf8"));
+}
+
+/** A scope's plan, built but not applied (k309, `diffItems`). */
+interface PlanPreview {
+  plan: PlanItem[];
+  oldLock: Lock;
+  /** Lock keys the sync would keep untouched (an unreachable source's). */
+  keep: string[];
+  keepsEdits: (key: string) => boolean;
+  rootOf: (key: string) => string;
+  /** The scope's explicit entries: declared, whether or not anything was built of them. */
+  explicit: { type: ItemType; name: string }[];
 }
 
 /** The project's committed Claude Code settings file (spec §6.8). */
@@ -1624,6 +1712,110 @@ export async function resolveItems(given: EngineContext, opts: SyncOptions = {})
   });
 }
 
+// ---- diff --------------------------------------------------------------------
+
+export interface DiffReport {
+  /** Each held copy of the item (k309), per scope and target: a unified diff of its current render
+   *  (`a/`) against its files on disk (`b/`), paths relative to the item. */
+  items: { key: string; scope: ScopeName; diff: string }[];
+  warnings: string[];
+  /** No item of that name is declared or installed in the scopes looked at. */
+  unknown?: true;
+  /** Config error: nothing was looked at. */
+  error?: string;
+}
+
+/**
+ * `skilletor diff` (k309): for each copy of an item a sync holds for its local edits, the render
+ * the sync would write against the files on disk. A sync's own steps up to the plan – config,
+ * trust, sources, render – under the sync lock; nothing is written, neither a target, the lock
+ * nor a record of the state. A copy not held prints nothing; a held copy no longer declared, or
+ * rendering empty now, has no render to compare with and gets a warning.
+ */
+export async function diffItems(given: EngineContext, want: { type?: ItemType; name: string }, opts: SyncOptions = {}): Promise<DiffReport> {
+  return withSyncLock(given, async (state) => {
+    const ctx = scoped(given);
+    const loaded = loadWithTargets(ctx, opts.scope !== "user");
+    if ("error" in loaded) return { items: [], warnings: [], error: loaded.error };
+    const { config, targets } = loaded;
+    const sel = opts.scope ?? "all";
+    const resolveSource = runResolver(cacheRootOf(ctx), ctx.timeoutMs);
+    const scopes: [ScopeName, ScopeConfig][] = [];
+    if (sel === "user" || sel === "all") scopes.push(["user", config.user]);
+    if ((sel === "project" || sel === "all") && config.project && !targets.projectUnresolved) scopes.push(["project", config.project]);
+    const out: DiffReport = { items: [], warnings: [] };
+    const name = nameKey(want.name);
+    const matches = (type: ItemType, n: string) => (want.type === undefined || want.type === type) && nameKey(n) === name;
+    let known = false;
+    for (const [scope, scopeCfg] of scopes) {
+      let p: PlanPreview | undefined;
+      const rep = await syncScopeRun(ctx, config, scopeCfg, scope, targets[scope], {}, state, resolveSource, [], undefined, (x) => {
+        p = x;
+      });
+      out.warnings.push(...rep.warnings);
+      if (!p) continue;
+      const planned = new Map(p.plan.map((it) => [it.key, it]));
+      const keys = new Set<string>();
+      for (const it of p.plan) if (matches(it.type, it.name)) keys.add(it.key);
+      for (const key of Object.keys(p.oldLock)) {
+        const k = parseLockKey(key);
+        if (!planned.has(key) && matches(k.type, itemNameOf(k))) keys.add(key);
+      }
+      if (keys.size > 0 || p.explicit.some((i) => matches(i.type, i.name))) known = true;
+      const targetDir = targetDirOf(ctx, scope);
+      const base = baseOf(ctx, scope);
+      for (const key of [...keys].sort()) {
+        const entry = p.oldLock[key];
+        if (!entry || entry.skipped || entry.block || entry.partial || !p.keepsEdits(key)) continue;
+        const root = p.rootOf(key);
+        const it = planned.get(key);
+        const own = parseLockKey(key).target;
+        const dir = shownPath(base, targetDir, root, own);
+        if (!it || it.skipped) {
+          const edits = localEdits(key, root, entry);
+          if (edits.length === 0) continue;
+          out.warnings.push(`${key} (${scope} scope) is held (local edits) but ${it ? "renders empty now" : "no longer declared"}: ` +
+            `no render to compare ${dir} with`);
+          continue;
+        }
+        if (heldEdits(key, root, entry, it.output).length === 0) continue;
+        const rel = (path: string) => (path === own ? basename(path) : path.slice(own.length + 1));
+        const parts = [`# ${key} (${scope} scope): a/ is the current render, b/ the files in ${dir}\n`];
+        for (const d of renderVsDisk(key, root, entry, it.output)) parts.push(fileDiff(rel(d.path), d.render, d.disk));
+        out.items.push({ key, scope, diff: parts.join("") });
+      }
+    }
+    if (!known) out.unknown = true;
+    return out;
+  });
+}
+
+/** An item's name as its lock key holds it: a file item's without its extension. */
+function itemNameOf(k: { type: ItemType; name: string }): string {
+  return k.type === "skill" ? k.name : k.name.replace(/\.md$/, "");
+}
+
+/** One file's unified diff: `a/` the render, `b/` the disk, `/dev/null` for a side without it. */
+function fileDiff(rel: string, render: Buffer | undefined, disk: Buffer | undefined): string {
+  const from = render === undefined ? "/dev/null" : `a/${rel}`;
+  const to = disk === undefined ? "/dev/null" : `b/${rel}`;
+  const text = (b: Buffer | undefined) => (b === undefined ? "" : textOf(b));
+  const a = text(render);
+  const b = text(disk);
+  if (a === undefined || b === undefined) return `Binary files ${from} and ${to} differ\n`;
+  return unifiedDiff(a, b, from, to);
+}
+
+/** A file's text, or undefined for one that is not text: a NUL byte or no valid UTF-8. */
+function textOf(b: Buffer): string | undefined {
+  if (b.includes(0)) return undefined;
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(b);
+  } catch {
+    return undefined;
+  }
+}
+
 /** The sources a resolve-only run needed (`resolved` holds each it tried), into `collect`. */
 function collectSources(
   collect: ScopeResolution, ctx: EngineContext, sources: Map<string, ResolvedSource>,
@@ -1729,8 +1921,11 @@ export async function check(given: EngineContext, opts: CheckOptions = {}): Prom
     // source it needs is untrusted – that asks for trust, not for a sync (spec §14.3, k70).
     const unreached = new Set(state.unreached(lockPath));
     const read = state.sourcesRead(lockPath);
+    // An entry the last sync held for its local edits (k309) waits for the user, not for a sync:
+    // none of its drift counts, whatever that sync left unreached.
+    const held = state.held(lockPath);
     const open = scopeDrift(ctx, config, scope, targets[scope], oldLock)
-      .filter((d) => !unreached.has(d.id) && d.sources.every(trusted));
+      .filter((d) => !unreached.has(d.id) && d.sources.every(trusted) && !(d.key !== undefined && Object.hasOwn(held, d.key)));
     for (const kind of ["targets", "layout", "declared"] as const) {
       if (!open.some((d) => d.kind === kind)) continue;
       out.changed = true;
@@ -1823,6 +2018,9 @@ interface Drift {
   kind: keyof typeof DRIFT_FIELD;
   id: string;
   sources: string[];
+  /** The lock entry the drift is about, when it is one: `check` counts none of an entry the last
+   *  sync held for its local edits (k309). */
+  key?: string;
 }
 
 /** Every drift of a scope: targets, layout, declarations. Reads the lock, the config, a
@@ -1840,7 +2038,7 @@ function scopeDrift(
   for (const g of targetGaps(Object.keys(lock), harnesses, scope)) {
     const source = lock[g.key]!.source;
     out.push(g.missing === undefined
-      ? { kind: "targets", id: `orphan:${g.key}`, sources: [] }
+      ? { kind: "targets", id: `orphan:${g.key}`, sources: [], key: g.key }
       : { kind: "targets", id: `missing:${g.missing}@${source}`, sources: [source] });
   }
   // The run's Hermes home is not the one the user scope was last synced under (spec §16.2):
@@ -1869,22 +2067,42 @@ function scopeDrift(
  */
 function moveHermesHome(
   ctx: EngineContext, state: State, targetDir: string, rc: RootContext, harnesses: Harness[], warnings: string[],
+  keepEdits: boolean,
 ): void {
   if (!harnesses.includes("hermes")) return;
   const previous = recordedHermesHome(ctx);
   const current = hermesHomeOf(ctx);
   if (samePath(previous, current)) return;
-  const lock = readLock(join(targetDir, "skilletor.lock.json"));
+  const lockPath = join(targetDir, "skilletor.lock.json");
+  const lock = readLock(lockPath);
   const moved = Object.keys(lock).filter((key) => parseLockKey(key).harness === "hermes");
   if (moved.length > 0) {
     const old: RootContext = { ...rc, hermesHome: previous };
+    const rootOfOld = (key: string) => rootOfKey(old, key) ?? targetDir;
+    // Local edits are never deleted (k309): an item that holds them stays in the old home as it
+    // is; the lock lets go of it, and the new home gets the item anew.
+    const edited = keepEdits
+      ? moved.filter((key) => {
+        const e = lock[key]!;
+        return !e.skipped && !e.block && !e.partial && localEdits(key, rootOfOld(key), e).length > 0;
+      })
+      : [];
     apply([], {
       targetDir,
-      keep: Object.keys(lock).filter((key) => !moved.includes(key)),
-      rootOf: (key) => rootOfKey(old, key) ?? targetDir,
+      keep: Object.keys(lock).filter((key) => !moved.includes(key) || edited.includes(key)),
+      rootOf: rootOfOld,
     });
-    warnings.push(`Hermes home changed from ${previous} to ${current}: ${moved.length} item(s) removed from the old home; ` +
-      "what is declared installs anew under the new one");
+    if (edited.length > 0) {
+      const left = readLock(lockPath);
+      for (const key of edited) delete left[key];
+      writeLock(lockPath, left);
+    }
+    const removed = moved.length - edited.length;
+    warnings.push(`Hermes home changed from ${previous} to ${current}: ` +
+      (removed > 0 ? `${removed} item(s) removed from the old home` : "") +
+      (removed > 0 && edited.length > 0 ? ", " : "") +
+      (edited.length > 0 ? `${edited.length} item(s) with local edits left there as they are (${edited.join(", ")})` : "") +
+      "; what is declared installs anew under the new one");
   }
   state.putHermesHome(samePath(current, hermesDefaultOf(ctx)) ? undefined : current);
 }
@@ -1906,7 +2124,7 @@ function layoutDrift(ctx: EngineContext, scope: ScopeName, scopeCfg: ScopeConfig
     const k = parseLockKey(key);
     const files = Object.keys(entry.files ?? {});
     if (!k.harness || !supports(k.harness, k.type) || entry.skipped || entry.block || files.length === 0) continue;
-    const drift = (what: string) => out.push({ kind: "layout", id: `layout:${key}:${what}`, sources: [entry.source] });
+    const drift = (what: string) => out.push({ kind: "layout", id: `layout:${key}:${what}`, sources: [entry.source], key });
     if (lacksLocalPrefix(k.harness, k.type, files)) drift("local");
     if (k.type === "skill" && (entry.files[skillGitignorePath(k.name)] === SKILL_GITIGNORE_HASH) !== gitignoreOn) {
       drift(gitignoreOn ? "gitignore" : "no-gitignore");
@@ -1942,7 +2160,7 @@ function declaredDrift(
   scopeCfg: ScopeConfig, scope: ScopeName, harnesses: Harness[], lock: Lock, servedBy?: Map<string, string[]>,
 ): Drift[] {
   const out: Drift[] = [];
-  const drift = (id: string, sources: string[]) => out.push({ kind: "declared", id, sources });
+  const drift = (id: string, sources: string[], key?: string) => out.push(key === undefined ? { kind: "declared", id, sources } : { kind: "declared", id, sources, key });
   const explicit = new Set<string>();
   const plugin = new Set<string>();
   for (const item of scopeCfg.install) {
@@ -1950,28 +2168,28 @@ function declaredDrift(
       // One copy in the plugin skills directory, whatever the targets (k286).
       const key = pluginKey(item.target);
       plugin.add(key);
-      if (lock[key]?.source !== item.source) drift(`missing:${key}@${item.source}`, [item.source]);
+      if (lock[key]?.source !== item.source) drift(`missing:${key}@${item.source}`, [item.source], key);
       continue;
     }
     explicit.add(item.target);
     for (const h of receivers(harnesses, item.type, scope)) {
       const key = lockKey(h, item.target);
-      if (lock[key]?.source !== item.source) drift(`missing:${key}@${item.source}`, [item.source]);
+      if (lock[key]?.source !== item.source) drift(`missing:${key}@${item.source}`, [item.source], key);
     }
   }
   const covered = new Set<WildcardItem | BundleItem>();
   for (const [key, entry] of Object.entries(lock)) {
     if (isPluginKey(key) && scope === "project") {
-      if (!plugin.has(key)) drift(`orphan:${key}`, []);
-      if (entry.partial) drift(`partial:${key}`, [entry.source]);
+      if (!plugin.has(key)) drift(`orphan:${key}`, [], key);
+      if (entry.partial) drift(`partial:${key}`, [entry.source], key);
       continue;
     }
     const k = parseLockKey(key);
     if (!k.harness || !receivers(harnesses, k.type, scope).includes(k.harness)) continue;
     const by = coverOf(scopeCfg, k, entry);
     for (const c of by) covered.add(c);
-    if (by.length === 0 && !explicit.has(k.target)) drift(`orphan:${key}`, []);
-    if (entry.partial) drift(`partial:${key}`, [entry.source]); // a sync failed midway (k71)
+    if (by.length === 0 && !explicit.has(k.target)) drift(`orphan:${key}`, [], key);
+    if (entry.partial) drift(`partial:${key}`, [entry.source], key); // a sync failed midway (k71)
   }
   for (const w of scopeCfg.wildcards) if (!covered.has(w)) drift(`wildcard:${w.type}:${w.raw}`, [w.source]);
   for (const b of scopeCfg.bundles) {
@@ -2011,6 +2229,9 @@ export interface StatusReport {
     bundles: { name: string; source: string; entry: string; installed: number }[];
     trustRequests: TrustRequest[];
     sourceVersions: Record<string, string>;
+    /** Installed items whose files differ from the lock on a target `keepLocalEdits` names (k309):
+     *  a sync holds them. Each changed path as the sync report shows it. Absent when none. */
+    held?: { key: string; paths: { path: string; change: LocalEdit["change"] }[] }[];
   }[];
   /** The project dir is the home dir, so there is no project scope. Absent otherwise. */
   projectIsHome?: true;
@@ -2085,6 +2306,7 @@ export function status(given: EngineContext, opts: SyncOptions = {}): StatusRepo
     const installed = new Set(declared.filter((d) => d.installed).map((d) => d.key));
     const missing = new Map(skillsOf(ctx, scope, lock, installed).map((b) => [b.key, b.missing]));
     for (const d of declared) if (missing.has(d.key)) d.skillsMissing = missing.get(d.key);
+    const held = heldOf(ctx, scope, scopeCfg, lock);
     out.scopes.push({
       scope,
       targets: active,
@@ -2098,6 +2320,7 @@ export function status(given: EngineContext, opts: SyncOptions = {}): StatusRepo
       })),
       trustRequests,
       sourceVersions,
+      ...(held.length ? { held } : {}),
     });
   }
   const trust = hookTrustWarning(ctx, targets);
