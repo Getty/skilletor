@@ -1,0 +1,41 @@
+---
+claimed_at: 2026-12-19T20:59:14Z
+claimed_by: skilletor-release-manager
+class: standard
+completed: 2026-12-19T20:59:07Z
+created: 2026-12-19T19:53:07Z
+id: 309
+priority: high
+started: 2026-12-19T19:53:48Z
+status: done
+tags:
+- sync
+- hermes
+- config
+title: 'Keep local edits: hold an item instead of overwriting (keepLocalEdits, diff),
+  part 1'
+updated: 2026-12-19T20:59:14Z
+---
+
+Hub order: agent-developer k38, part 1 (brief docs/briefs/2026-12-19-skilletor-k38-local-edits.md and draft docs/specs/skilletor-lokale-aenderungen.md in the agent-developer repo, origin/main 80ad818).
+
+Scope part 1:
+1. Config key keepLocalEdits (user, project, local; list of targets or true/false; default ["hermes"]; resolved like claudeSettings). Unknown target or wrong type: config error like targets.
+2. An item of such a target with a local edit (owned file hash differs from lock, owned file missing, unknown extra file in the skill dir that the render does not have) is held: nothing written, nothing deleted, lock entry stays. Also for source updates and for an item that falls out of the config. Other targets: unchanged, byte-identical reports.
+3. Report in sync report (text, --json), status (text, --json), hook context (Claude Code, Codex, Hermes plugin): target, item, paths, whether the source moved too, what the user can do (skilletor diff <item>, until part 2 skilletor sync --force). Hook context only on first detection and when the source moves; tells the model to report to the user, not decide; Hermes items add `hermes curator ledger --skill <name>`.
+4. check does not count a held item as drift, also not via unreached.json.
+5. skilletor diff <item>: unified diff render vs disk; no held item: exit 0, no output; unknown item: usage error exit 2. --scope/--project-dir like status.
+6. Docs: README, docs/configuration.md, docs/hermes.md, docs/usage.md, spec §6.3, skill skills/skilletor with references/hermes.md and references/sync.md. Changes under {{$NEXT}}.
+7. TDD: engine/apply, report, check, diff, hook context, conformance cases, test/hermes-real.test.ts case.
+
+Not in part 1: discard/detach, three-way merge, reading the Hermes ledger.
+
+2026-12-19 19:58 Claimed. Read brief+draft and the code (apply, engine, report, state, hooks, config, cli). Design: hold detection in apply (ApplyOptions.keepLocalEdits per lock key; --force bypasses), ScopeReport.held (absent when empty, so other targets stay byte-identical), announce state in a new state file held.json per lock path (render hash at last report), check drops drift of held keys via that record, status detects live (lock vs disk), new 'skilletor diff' via a plan-only run of the sync pipeline plus a small unified-diff module. Tests first.
+
+2026-12-19 20:09 Engine done: keepLocalEdits config, hold in apply (updates, removals, renders-empty), sync report + hook announce (state held.json, mark = render hash), check ignores held keys, status held, diffItems + own unified diff. 20+8 targeted tests green. Next: CLI diff command, conformance, hermes-real, docs.
+
+2026-12-19 20:28 CLI diff <[type:]name> (--scope) added, status marks held items, usage text updated (40-cli-args regenerated), new conformance case 128-hermes-held, hermes-real case against local Hermes v0.21.5 green (edit via Hermes' own skill_manage). Next: docs, build, full gate.
+
+Part 1 done, tree commit-ready (nothing committed). keepLocalEdits (user/project/local; list|true|false; default [hermes]; local ?? project ?? user ?? default). Hold in apply: edited/deleted/added files (Hermes TRANSIENT_DIRS skipped) on a kept target -> nothing written/removed, lock entry kept; also for undeclared and renders-empty items; --force bypasses; plugin items, Codex rule sections, partial entries never held. Edits equal to the new render are no edits. Hermes home move leaves held items in the old home untouched (lock lets go). Reports: sync text+json 'held', status text+json, hook context announced once per mark (state held.json, mark = render hash or removal:<kind>), Hermes adds 'hermes curator ledger --skill'. check ignores drift of held keys. New 'skilletor diff [type:]name' (own Myers unified diff, src/unidiff.ts): exit 0 with or without output, 2 unknown/usage/config. New conformance case 128-hermes-held; 40-cli-args help regenerated. hermes-real case ran green against local Hermes v0.21.5. Gate green: 1518 pass, 20 skip, 0 fail; check-dist up to date. Parity: skills/skilletor/SKILL.md needs keepLocalEdits, held, diff (skill-author lane).
+
+2026-12-19 20:59 Committed as d9521d0. Part 1 of agent-developer k38; part 2 (discard/detach) waits on the maintainer.
