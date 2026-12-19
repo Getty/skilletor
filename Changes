@@ -1,6 +1,8 @@
 Revision history for skilletor and Skilletor, its Perl distribution
 
 {{$NEXT}}
+
+0.11.4    2026-12-19 06:12:13Z
   - On Windows, a git source that runs into its time limit ends the real git
     behind Git for Windows' wrapper as well, so check never has more than 8
     connections open and no git is left running.

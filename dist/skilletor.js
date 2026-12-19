@@ -14374,7 +14374,7 @@ function emptyBunConfig(ctx) {
 }
 
 // src/cli.ts
-var VERSION = "0.11.3";
+var VERSION = "0.11.4";
 var USAGE = `skilletor ${VERSION}
 Remote skills, agents and rules for Claude Code, Codex and Hermes Agent.
 
