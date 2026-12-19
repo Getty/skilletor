@@ -1,0 +1,32 @@
+---
+claimed_at: 2026-12-19T21:57:21Z
+claimed_by: skilletor
+class: standard
+completed: 2026-12-19T21:57:21Z
+created: 2026-12-19T21:08:23Z
+id: 310
+priority: high
+started: 2026-12-19T21:08:52Z
+status: done
+tags:
+- sync
+- hermes
+title: 'Keep local edits, review round 1: extra files do not hold, hook wording, write-loop
+  race, adopt identical extras'
+updated: 2026-12-19T21:57:27Z
+---
+
+Follow-up to k309 (commit d9521d0), hub review round 1 of agent-developer k38 (brief section "Nachrunde 1" in the agent-developer repo, docs/briefs/2026-12-19-skilletor-k38-local-edits.md).
+
+1. B1 (blocking): a file in the skill dir that neither lock nor render has is shown (added) in status and diff but does not hold the item and is never deleted. Only a modified or missing owned file holds. If both, the held line names both. Today: add notes.md, sync -> held, --force, sync -> held again; .DS_Store/Thumbs.db/desktop.ini trigger it too. Tests: add file, sync -> no hold, update runs; add file + modify owned file, --force, sync -> no hold. Conformance 128 runs one more sync after --force. Fix texts that claim --force discards extra files (report.ts, Changes, skill SKILL.md, design spec, test comment).
+2. S1: hook text: "If the user chooses to discard them: skilletor sync --force (it also overwrites every other conflict)" instead of "Discarding them is: ..."; same direction in other texts.
+3. S3: race between check and write loop in apply.ts: on a keepLocalEdits key, a disk hash that is neither lock nor render in the write loop holds the item instead of overwriting (no further files written; what landed stays in the lock as for an error mid-item).
+4. K2: an extra file whose bytes equal the same path in the new render is adopted (like adoptIdentical), not a conflict; different bytes at a render path stay a conflict.
+5. K5/K6: skill body back to <= 150 lines if possible without loss; commit trailer names the model that did the work.
+6. S2 stays (missing skill dir holds; Hermes curator may archive to skills/.archive/): verify the message says "missing" and that sync --force reinstalls it.
+
+2026-12-19 21:37 Progress: B1 (holds() predicate: only modified/deleted hold; added shown in status extraFiles + diff, never deleted), K2 (kept keys adopt an unowned file equal to the render by bytes; other targets unchanged), S3 (write-loop hold, partial entry via shared partialEntry()), S2 (missing flag + wording), S1 wording done; tests red->green; conformance 128 regenerated (+sync-after-force, +status-after-force). Running full gate next.
+
+Done, uncommitted on main (tree commit-ready, dist rebuilt). B1: only a modified/deleted owned file holds (apply.ts holds()); added files are named in a held line, shown by status (new status field extraFiles, text '(local edits, not held: <path> added)') and diff, never deleted. K2: keepLocalEdits keys only adopt an unowned file at a render path whose bytes equal the render (reported adopted); different bytes stay a conflict; other targets unchanged. S3: write loop holds a kept item on a disk hash that is neither lock nor render; what landed is locked partial via partialEntry() shared with writeSalvageLock. S2: held item with every lock file gone gets missing:true; text/hook say 'missing' and that sync --force reinstalls it. S1: hook line now 'If the user chooses to discard them: skilletor sync --force (it also overwrites every other conflict[; files the render lacks stay])'. Usage text for diff and --force changed (40-cli-args regenerated). Conformance 128: old (only an added file) no longer held; +sync-after-force (no hold), +status-after-force (extraFiles). Gate: install/typecheck/test (1525 pass, 20 skip, 0 fail)/build/check-dist green; hermes-real alone 12 pass 1 skip (network install). Skill text (skills/skilletor) and Changes not touched: exact texts in the worker report to the main agent.
+
+2026-12-19 21:57 Committed as fadb1ca
