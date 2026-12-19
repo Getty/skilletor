@@ -75,8 +75,9 @@ non-zero exit all just skip the hook (its stderr is discarded), nothing in the s
 
 User-scope skills go to `$HERMES_HOME`, else the last sync's home, else `~/.hermes`. A sync
 under another home moves them (deletes what skilletor installed in the old home — a held
-skill stays there as it is, the lock lets go of it — and warns once) — enable the plugin in
-one Hermes profile only.
+skill stays there as it is, the lock lets go of it; one with added files only moves like any
+other, its added files left behind — and warns once) — enable the plugin in one Hermes
+profile only.
 
 A skill Hermes already has under that name (bundled or hub, `skills/<category>/<name>/`)
 makes the name ambiguous: the copy skilletor installed does not load. Rename or remove one.
@@ -84,8 +85,11 @@ makes the name ambiguous: the copy skilletor installed does not load. Rename or 
 ## Skills Hermes edits
 
 Hermes' agent and curator patch the skills they use, in place. `keepLocalEdits` defaults to
-`["hermes"]`, so such a skill is **held**: no update, no removal, reported by every sync and
-`status`, announced in the session's context once (sync.md beside this file § Held).
+`["hermes"]`, so a skill with a file changed or deleted is **held**: no update, no removal,
+reported by every sync and `status`, announced in the session's context once (sync.md beside
+this file § Held). A skill the curator archived (moved to `skills/.archive/`) is held as
+`missing`, not installed anew (moved back unchanged, it is no longer held). A file Hermes only adds to a skill (`skill_manage write_file`)
+holds nothing: `status` shows it, the skill still updates, no sync deletes it.
 `hermes curator ledger --skill <name>` says who changed it and when. Hermes' `.usage.json`
 and `.curator_ledger.jsonl` live in the skills root, not in a skill: no edits. A project
 skill Hermes reads from `.agents/skills` (`codex` a target there) is a Codex copy:

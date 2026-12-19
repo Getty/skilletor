@@ -175,30 +175,36 @@ last sync stopped midway)`.
 
 Hermes' agent and its curator improve the skills they use, in place. On a target that
 [`keepLocalEdits`](configuration.md#local-edits-keeplocaledits) names – Hermes by default –
-an installed item whose files differ from the lock is **held**: a file changed or deleted, or
-a file the lock does not know in a skill's directory (a virtual environment, `node_modules`,
-`__pycache__` and the like aside). The sync writes and deletes nothing of it and keeps its lock
-entry: no update while the source moves on, and no removal when the config stops declaring it.
-Edits that equal the new render are no edits, and the item updates. Every sync says so:
+an installed item a file of whose lock entry was changed or deleted is **held** – also when its
+whole directory is gone (`missing`; Hermes' curator archives skills to `skills/.archive/`). The
+sync writes and deletes nothing of it and keeps its lock entry: no update while the source moves
+on, and no removal when the config stops declaring it. Edits that equal the new render are no
+edits, and the item updates. A file the lock does not know in a skill's directory (a virtual
+environment, `node_modules`, `__pycache__` and the like aside) is shown as `added` but holds
+nothing: the item updates beside it, and no sync deletes it. One at a path the new render has
+is taken over when its bytes are the render's, and is a conflict otherwise. Every sync says so:
 
 ```
 skilletor: user scope
-  held (local edits): hermes:skills/greet — .hermes/skills/greet/SKILL.md modified, .hermes/skills/greet/notes.md added; the source changed too — not updated until you decide: skilletor diff greet shows the edits, skilletor sync --force discards them (and overwrites every other conflict)
+  held (local edits): hermes:skills/greet — .hermes/skills/greet/SKILL.md modified, .hermes/skills/greet/notes.md added; the source changed too — not updated until you decide: skilletor diff greet shows the edits; if you choose to discard them: skilletor sync --force (it also overwrites every other conflict; files the render lacks stay)
 ```
 
 `--json` has the same under `held` (target, item, paths, `sourceMoved`, `removal` for one no
-longer declared or rendering empty). `status` marks the item `(held (local edits): <paths>)`;
-`check` does not count it as a reason to sync. The hooks tell the model about a hold once,
+longer declared or rendering empty, `missing` for one whose every file is gone). `status` marks
+the item `(held (local edits): <paths>)`, and one it does not hold but with added files
+`(local edits, not held: <path> added)` (`--json`: `extraFiles`); `check` does not count a held
+item as a reason to sync. The hooks tell the model about a hold once,
 when they first see it, and again when its source moves – asking it to tell you and leave the
 decision to you; under Hermes they add `hermes curator ledger --skill <name>`, which says who
 changed the skill and when.
 
 `skilletor diff <name>` (`skill:`, `agent:` or `rule:` in front when names clash, `--scope` to
-narrow) prints, for each held copy, a unified diff of what the sync would write (`a/`) against
-the files on disk (`b/`); nothing for an item that is not held (exit 0), exit 2 for a name
-no scope declares or installs. To keep the edits, carry them into the source. To discard
-them, `skilletor sync --force` overwrites the item with the render – files the lock does not
-own stay – and removes an undeclared one; it also overwrites every other conflict.
+narrow) prints, for each copy with local edits, a unified diff of what the sync would write
+(`a/`) against the files on disk (`b/`); nothing for an item without local edits (exit 0), exit
+2 for a name no scope declares or installs. To keep the edits, carry them into the source. If
+you choose to discard them, `skilletor sync --force` overwrites the item's changed files with
+the render, restores its deleted ones (reinstalls a missing item) and removes an undeclared one;
+files the render lacks stay. It also overwrites every other conflict.
 
 ### Shipping a rendered skill in your plugin: `"into": "plugin"`
 

@@ -106,8 +106,8 @@ under the old home, drops those entries, records the new home, and then installs
 new home by the ordinary rules – so nothing skilletor did not install is ever taken for its
 own, and nothing is left behind. The record is written before anything is installed under
 the new home, so a sync that stops midway leaves a lock and a record that agree. One
-warning names the move. An item whose files hold local edits (§6.3, k309; `keepLocalEdits`
-naming `hermes`, no `--force`) is not deleted: it stays in the old home as it is, the lock lets
+warning names the move. An item a sync would hold for its local edits (§6.3, k309; `keepLocalEdits`
+naming `hermes`, no `--force`; files it only added do not, k310) is not deleted: it stays in the old home as it is, the lock lets
 go of it, the new home gets the item anew, and the warning names it. A project-scope sync alone leaves the record to the user scope.
 While Hermes is no target, a run under another home moves nothing: its entries go as an
 inactive target's, from the recorded home. The record goes when Hermes is no target any
@@ -123,7 +123,9 @@ that ran the hook see it), but not in that session's index.
 **Edited in place** (k309). Hermes' agent and curator patch the skills they use
 (`skill_manage`, `tools/skill_manager_tool.py`), in place. `keepLocalEdits` defaults to
 `["hermes"]` (§3), so such a skill is held (§6.3): no update, no removal, its lock entry as it
-was, reported by every sync and `status`, announced to the model once (§8) with `hermes curator
+was, reported by every sync and `status`; a skill the curator archived to `skills/.archive/` is
+held as `missing`, not installed anew; a file Hermes only adds (`skill_manage write_file`) holds
+nothing and is never deleted (k310); announced to the model once (§8) with `hermes curator
 ledger --skill <name>`, which lists the curator's and agent's changes to that skill. Hermes'
 own bookkeeping – `.usage.json`, `.curator_ledger.jsonl` – lives in the skills root, not in a
 skill's directory, and the transient directories its ledger skips (`.venv`, `node_modules`,

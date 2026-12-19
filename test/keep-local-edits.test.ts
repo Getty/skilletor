@@ -1,11 +1,12 @@
 // Local edits kept (k309, agent-developer k38): an installed item of a target named in
-// `keepLocalEdits` (default ["hermes"]) whose files differ from the lock is held – nothing of it
-// written or deleted, its lock entry as it was – reported by sync, status and the hooks, never
-// counted as drift by check, and shown by `skilletor diff`. Every other target keeps today's
-// behaviour: its local drift is overwritten and named.
+// `keepLocalEdits` (default ["hermes"]) a file of whose lock entry changed or went is held – nothing
+// of it written or deleted, its lock entry as it was – reported by sync, status and the hooks, never
+// counted as drift by check, and shown by `skilletor diff`. A file only the disk has holds nothing
+// and is never deleted (k310). Every other target keeps today's behaviour: its local drift is
+// overwritten and named.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve as resolvePath } from "node:path";
 import { makeTmpDir } from "./helpers/tmp.ts";
 import { apply, type ApplyOptions, type PlanItem } from "../src/apply.ts";
@@ -134,7 +135,9 @@ test("apply: an edited file holds the item – nothing written, the lock as it w
   }
 });
 
-test("apply: a deleted file, and a file the lock does not know in the skill's directory, hold it too", () => {
+// A deleted file holds the item; a file the lock does not know beside it holds nothing by itself
+// (k310) but is named in the hold, so the report shows everything that differs.
+test("apply: a deleted file holds the item; a file the lock does not know beside it is named too", () => {
   const t = installed();
   try {
     rmSync(join(t.dir, "skills/foo/ref.md"));
@@ -152,16 +155,83 @@ test("apply: a deleted file, and a file the lock does not know in the skill's di
   }
 });
 
-// A file at an output path the lock does not own is a conflict elsewhere; in a kept item's own
-// directory it is an edit like any other, and the hold says so instead.
-test("apply: an unowned file at a path the render now has is an added file of the held item, not a conflict", () => {
+// B1 (k310): a file neither the lock nor the render has – Hermes' notes, a Finder or Explorer
+// droppings file – is shown by status and diff, never deleted, and never holds the item: the
+// source's update goes through beside it, every sync.
+test("apply: a file only the disk has holds nothing – the update runs, the file stays, .DS_Store & co. alike", () => {
   const t = installed();
   try {
+    for (const f of ["notes.md", ".DS_Store", "Thumbs.db", "desktop.ini", "sub/learned.md"]) {
+      mkdirSync(join(t.dir, "skills/foo", f, ".."), { recursive: true });
+      writeFileSync(join(t.dir, "skills/foo", f), "mine\n");
+    }
+    const res = apply([item("hermes", "skill", "foo", V2)], hermesKeeps(t.dir));
+    assert.deepEqual([res.held, res.updated, res.conflicts, res.overwritten], [[], ["hermes:skills/foo"], [], []]);
+    assert.equal(t.read("skills/foo/SKILL.md"), "two\n");
+    for (const f of ["notes.md", ".DS_Store", "Thumbs.db", "desktop.ini", "sub/learned.md"]) assert.equal(t.read(`skills/foo/${f}`), "mine\n");
+    assert.deepEqual(Object.keys(readLock(t.lockFile)["hermes:skills/foo"]!.files), ["skills/foo/SKILL.md", "skills/foo/ref.md"]);
+    // No longer declared: the lock's files go, the extra ones stay – not held either.
+    const gone = apply([], hermesKeeps(t.dir));
+    assert.deepEqual([gone.held, gone.removed], [[], ["hermes:skills/foo"]]);
+    assert.equal(existsSync(join(t.dir, "skills/foo/SKILL.md")), false);
+    assert.equal(t.read("skills/foo/notes.md"), "mine\n");
+  } finally {
+    t.tmp.cleanup();
+  }
+});
+
+// K2 (k310): a file the lock does not own at a path the render now has. Its bytes equal the
+// render's: adopted into the lock, as `adoptIdentical` does for plugin items – no conflict, no
+// hold, reported `adopted` when that is all. Other bytes: a conflict, as on every target, kept
+// until --force; it holds nothing (B1). A target without keepLocalEdits keeps calling even an
+// identical file a conflict (spec §6.3), byte for byte as before.
+test("apply: an unowned file at a path the render now has – adopted when identical, else a conflict", () => {
+  const t = installed();
+  try {
+    const v3 = { ...V1, "skills/foo/new.md": "theirs\n" };
     writeFileSync(join(t.dir, "skills/foo/new.md"), "mine\n");
-    const res = apply([item("hermes", "skill", "foo", { ...V1, "skills/foo/new.md": "theirs\n" })], hermesKeeps(t.dir));
-    assert.deepEqual(res.held, [{ key: "hermes:skills/foo", paths: [{ path: "skills/foo/new.md", change: "added" }], sourceMoved: true }]);
-    assert.deepEqual(res.conflicts, []);
+    const differs = apply([item("hermes", "skill", "foo", v3)], hermesKeeps(t.dir));
+    assert.deepEqual([differs.held, differs.conflicts], [[], [{ key: "hermes:skills/foo", path: "skills/foo/new.md" }]]);
     assert.equal(t.read("skills/foo/new.md"), "mine\n");
+    assert.equal(readFileSync(t.lockFile, "utf8"), t.lock);
+
+    writeFileSync(join(t.dir, "skills/foo/new.md"), "theirs\n");
+    const same = apply([item("hermes", "skill", "foo", v3)], hermesKeeps(t.dir));
+    assert.deepEqual([same.held, same.conflicts, same.adopted, same.updated], [[], [], ["hermes:skills/foo"], []]);
+    assert.equal(readLock(t.lockFile)["hermes:skills/foo"]!.files["skills/foo/new.md"], hashBuffer(Buffer.from("theirs\n")));
+    // Beside a written file it is part of an update.
+    writeFileSync(join(t.dir, "skills/foo/more.md"), "more\n");
+    const both = apply([item("hermes", "skill", "foo", { ...v3, "skills/foo/SKILL.md": "two\n", "skills/foo/more.md": "more\n" })], hermesKeeps(t.dir));
+    assert.deepEqual([both.conflicts, both.adopted, both.updated], [[], [], ["hermes:skills/foo"]]);
+  } finally {
+    t.tmp.cleanup();
+  }
+  const tmp = makeTmpDir();
+  try {
+    apply([item("claude", "skill", "foo", V1)], hermesKeeps(tmp.dir));
+    writeFileSync(join(tmp.dir, "skills/foo/new.md"), "theirs\n");
+    const claude = apply([item("claude", "skill", "foo", { ...V1, "skills/foo/new.md": "theirs\n" })], hermesKeeps(tmp.dir));
+    assert.deepEqual([claude.conflicts, claude.adopted], [[{ key: "skills/foo", path: "skills/foo/new.md" }], []]);
+  } finally {
+    tmp.cleanup();
+  }
+});
+
+// S2 (k310): an item whose every file is gone – Hermes' curator archives a skill to
+// skills/.archive/ – is held, and the hold says it is missing; --force installs it anew.
+test("apply: an item with every file gone is held as missing; --force reinstalls it", () => {
+  const t = installed();
+  try {
+    rmSync(join(t.dir, "skills/foo"), { recursive: true });
+    const res = apply([item("hermes", "skill", "foo", V1)], hermesKeeps(t.dir));
+    assert.deepEqual(res.held, [{
+      key: "hermes:skills/foo", sourceMoved: false, missing: true,
+      paths: [{ path: "skills/foo/SKILL.md", change: "deleted" }, { path: "skills/foo/ref.md", change: "deleted" }],
+    }]);
+    assert.equal(existsSync(join(t.dir, "skills/foo")), false);
+    const forced = apply([item("hermes", "skill", "foo", V1)], hermesKeeps(t.dir, { force: true }));
+    assert.deepEqual([forced.held, forced.updated], [[], ["hermes:skills/foo"]]);
+    assert.equal(t.read("skills/foo/SKILL.md"), "one\n");
   } finally {
     t.tmp.cleanup();
   }
@@ -273,6 +343,43 @@ test("apply: a partial lock entry is never held", () => {
   }
 });
 
+// S3 (k310): the write loop itself never overwrites a file of a kept item whose bytes are neither
+// the lock's nor the render's. A partial entry skips the check before the writes, so it reaches
+// that loop with an edit in place: the files before the edited one land, the edited one and every
+// file after it stay, the entry stays partial – the lock owns what landed, as after an error
+// mid-item (spec §6.2) – and the item is reported held. The next sync holds it again; --force
+// overwrites it. (The race this guards – an edit between the check and the writes – is driven in
+// keep-local-edits-race.test.ts.)
+test("apply: a partial entry with an edited file is held in the write loop – what landed stays locked, partial", () => {
+  const t = installed({ "skills/foo/a.md": "a1\n", "skills/foo/b.md": "b1\n", "skills/foo/c.md": "c1\n" });
+  try {
+    const lock = JSON.parse(t.lock);
+    lock["hermes:skills/foo"].partial = true;
+    writeFileSync(t.lockFile, JSON.stringify(lock));
+    writeFileSync(join(t.dir, "skills/foo/b.md"), "mine\n");
+    const v2 = { "skills/foo/a.md": "a2\n", "skills/foo/b.md": "b2\n", "skills/foo/c.md": "c2\n" };
+    const res = apply([item("hermes", "skill", "foo", v2)], hermesKeeps(t.dir));
+    assert.deepEqual(res.held, [{ key: "hermes:skills/foo", paths: [{ path: "skills/foo/b.md", change: "modified" }], sourceMoved: true }]);
+    assert.deepEqual([res.updated, res.overwritten, res.unchanged], [[], [], ["hermes:skills/foo"]]);
+    assert.deepEqual(res.written, [{ key: "hermes:skills/foo", path: "skills/foo/a.md" }]);
+    assert.deepEqual([t.read("skills/foo/a.md"), t.read("skills/foo/b.md"), t.read("skills/foo/c.md")], ["a2\n", "mine\n", "c1\n"]);
+    const h = (s: string) => hashBuffer(Buffer.from(s));
+    const entry = readLock(t.lockFile)["hermes:skills/foo"]!;
+    assert.deepEqual([entry.partial, entry.files], [true, { "skills/foo/a.md": h("a2\n"), "skills/foo/b.md": h("b1\n"), "skills/foo/c.md": h("c1\n") }]);
+
+    const again = apply([item("hermes", "skill", "foo", v2)], hermesKeeps(t.dir));
+    assert.deepEqual([again.held.length, again.written], [1, []]);
+    assert.equal(t.read("skills/foo/b.md"), "mine\n");
+
+    const forced = apply([item("hermes", "skill", "foo", v2)], hermesKeeps(t.dir, { force: true }));
+    assert.deepEqual([forced.held, forced.overwritten], [[], [{ key: "hermes:skills/foo", path: "skills/foo/b.md" }]]);
+    assert.equal(readLock(t.lockFile)["hermes:skills/foo"]!.partial, undefined);
+    assert.deepEqual([t.read("skills/foo/b.md"), t.read("skills/foo/c.md")], ["b2\n", "c2\n"]);
+  } finally {
+    t.tmp.cleanup();
+  }
+});
+
 test("apply: an agent of a kept target is held on its one file", () => {
   const tmp = makeTmpDir();
   try {
@@ -349,8 +456,8 @@ test("sync: a Hermes skill edited in place is held and reported – announced on
     assert.equal(reportText(first), [
       "skilletor: user scope",
       "  held (local edits): hermes:skills/foo — .hermes/skills/foo/SKILL.md modified, .hermes/skills/foo/notes.md added; " +
-        "the source is unchanged — kept until you decide: skilletor diff foo shows the edits, " +
-        "skilletor sync --force discards them (and overwrites every other conflict)",
+        "the source is unchanged — kept until you decide: skilletor diff foo shows the edits; " +
+        "if you choose to discard them: skilletor sync --force (it also overwrites every other conflict; files the render lacks stay)",
     ].join("\n"));
     assert.equal(readFileSync(m.hermesFile("foo/SKILL.md"), "utf8"), ENGINE_SKILL("line 1\nmine\nline 3\n"));
 
@@ -361,16 +468,26 @@ test("sync: a Hermes skill edited in place is held and reported – announced on
     m.skill("foo", "line 1\nline 2\nline 3\nline 4\n");
     const moved = await sync(m.ctx);
     assert.deepEqual([moved.scopes[0]!.held![0]!.sourceMoved, moved.scopes[0]!.held![0]!.announce], [true, true]);
-    assert.match(reportText(moved), /; the source changed too — not updated until you decide: skilletor diff foo shows the edits, /);
+    assert.match(reportText(moved), /; the source changed too — not updated until you decide: skilletor diff foo shows the edits; /);
     assert.equal(readFileSync(m.hermesFile("foo/SKILL.md"), "utf8"), ENGINE_SKILL("line 1\nmine\nline 3\n"));
     assert.equal((await sync(m.ctx)).scopes[0]!.held![0]!.announce, undefined);
 
-    // --force: the edit goes, overwritten as before; the next sync holds nothing.
+    // --force: the edit goes, overwritten as before; notes.md, which the render lacks, stays – and
+    // holds nothing (B1, k310): the next sync holds nothing and takes the source's next update.
     const forced = await sync(m.ctx, { force: true });
     assert.equal(forced.scopes[0]!.held, undefined);
     assert.deepEqual(forced.scopes[0]!.overwritten, [{ path: ".hermes/skills/foo/SKILL.md" }]);
     assert.equal(readFileSync(m.hermesFile("foo/SKILL.md"), "utf8"), ENGINE_SKILL("line 1\nline 2\nline 3\nline 4\n"));
     assert.equal(existsSync(m.hermesFile("foo/notes.md")), true, "a file the render lacks is never deleted");
+    const after = await sync(m.ctx);
+    assert.equal(after.scopes[0]!.held, undefined, "notes.md alone holds nothing");
+    m.skill("foo", "line 5\n");
+    const next = await sync(m.ctx);
+    assert.deepEqual([next.scopes[0]!.held, next.scopes[0]!.updated.map((i) => i.key)], [undefined, ["hermes:skills/foo"]]);
+    assert.equal(readFileSync(m.hermesFile("foo/SKILL.md"), "utf8"), ENGINE_SKILL("line 5\n"));
+    assert.equal(readFileSync(m.hermesFile("foo/notes.md"), "utf8"), "learned\n");
+    assert.deepEqual(status(m.ctx).scopes[0]!.extraFiles, [{ key: "hermes:skills/foo", paths: [".hermes/skills/foo/notes.md"] }]);
+    assert.equal(status(m.ctx).scopes[0]!.held, undefined);
   } finally {
     m.cleanup();
   }
@@ -411,7 +528,7 @@ test("uninstalled while held: not removed, reported, no drift for check, shown b
     const r = await sync(m.ctx);
     assert.deepEqual(r.scopes[0]!.removed, []);
     assert.deepEqual(r.scopes[0]!.held!.map((h) => [h.key, h.removal, h.announce]), [["hermes:skills/foo", "undeclared", true]]);
-    assert.match(reportText(r), /^ {2}held \(local edits\): hermes:skills\/foo — \.hermes\/skills\/foo\/SKILL\.md modified; no longer declared — not removed until you decide: skilletor sync --force removes it with its edits \(and overwrites every other conflict\)$/m);
+    assert.match(reportText(r), /^ {2}held \(local edits\): hermes:skills\/foo — \.hermes\/skills\/foo\/SKILL\.md modified; no longer declared — not removed until you decide; if you choose to remove it with its edits: skilletor sync --force \(it also overwrites every other conflict\)$/m);
     assert.equal(readFileSync(m.hermesFile("foo/SKILL.md"), "utf8"), "mine\n");
     assert.ok(readLock(join(m.home, ".claude/skilletor.lock.json"))["hermes:skills/foo"]);
 
@@ -424,6 +541,10 @@ test("uninstalled while held: not removed, reported, no drift for check, shown b
     const st = status(m.ctx);
     assert.deepEqual(st.scopes[0]!.held, [{ key: "hermes:skills/foo", paths: [{ path: ".hermes/skills/foo/SKILL.md", change: "modified" }] }]);
     assert.deepEqual(st.scopes[0]!.orphans, ["hermes:skills/foo"]);
+    const d = await diffItems(m.ctx, { name: "foo" });
+    assert.deepEqual([d.items, d.warnings], [[], [
+      `hermes:skills/foo (user scope) is held (local edits) but no longer declared: no render to compare .hermes/skills/foo with`,
+    ]]);
 
     const forced = await sync(m.ctx, { force: true });
     assert.deepEqual(forced.scopes[0]!.removed.map((it) => it.key), ["hermes:skills/foo"]);
@@ -467,7 +588,7 @@ test("hooks: a hold is announced once and when its source moves; the context lea
       "- held (local edits) in user scope: skill foo@mine (hermes) — .hermes/skills/foo/SKILL.md modified; the source is unchanged. " +
         "Show the edits: skilletor diff foo. Who made them and when: hermes curator ledger --skill foo",
       "- skilletor keeps held items as they are, without updates, until the user decides. Tell the user about them and let them " +
-        "decide; do not revert, merge or discard the edits yourself. Discarding them is: skilletor sync --force (it also overwrites every other conflict)",
+        "decide; do not revert, merge or discard the edits yourself. If the user chooses to discard them: skilletor sync --force (it also overwrites every other conflict)",
     ].join("\n"));
 
     assert.deepEqual(await runHook("session-start", { source: "startup" }, hermes), {}, "said once: quiet");
@@ -476,6 +597,59 @@ test("hooks: a hold is announced once and when its source moves; the context lea
     const moved = await runHook("session-start", { source: "startup" }, hermes);
     assert.match(moved.hookSpecificOutput?.additionalContext ?? "", /^- held \(local edits\) in user scope: skill foo@mine \(hermes\) — \.hermes\/skills\/foo\/SKILL\.md modified; the source changed too, so it gets no update\. Show the edits: skilletor diff foo\. /);
     assert.deepEqual(await runHook("session-start", { source: "startup" }, hermes), {});
+  } finally {
+    m.cleanup();
+  }
+});
+
+// S2 (k310): a skill whose directory is gone – Hermes' curator moves one to skills/.archive/ – is
+// held, not installed anew behind the curator's back. Text, JSON and hook context say it is
+// missing and that sync --force reinstalls it; no diff is offered (there is nothing on disk).
+test("sync: a Hermes skill whose directory is gone is held as missing; the reports say --force reinstalls it", async () => {
+  const m = machine();
+  try {
+    await sync(m.ctx);
+    mkdirSync(m.hermesFile(".archive"));
+    renameSync(m.hermesFile("foo"), m.hermesFile(".archive/foo"));
+    const r = await sync(m.ctx);
+    assert.deepEqual(r.scopes[0]!.held!.map((h) => [h.key, h.missing, h.paths.map((p) => p.change)]), [["hermes:skills/foo", true, ["deleted", "deleted"]]]);
+    assert.match(reportText(r), /^ {2}held \(local edits\): hermes:skills\/foo — missing \(\.hermes\/skills\/foo\/\.gitignore deleted, \.hermes\/skills\/foo\/SKILL\.md deleted\); the source is unchanged — not reinstalled until you decide; if you choose to reinstall it: skilletor sync --force \(it also overwrites every other conflict\)$/m);
+    assert.equal(existsSync(m.hermesFile("foo")), false);
+    // The hook context of a fresh announcement.
+    rmSync(join(m.ctx.stateRoot, "held.json"));
+    const context = reportHook(await sync(m.ctx)).additionalContext ?? "";
+    assert.match(context, /^- held \(local edits\) in user scope: skill foo@mine \(hermes\) — missing \(\.hermes\/skills\/foo\/\.gitignore deleted, \.hermes\/skills\/foo\/SKILL\.md deleted\); the source is unchanged, so it is not reinstalled; if the user chooses, skilletor sync --force reinstalls it\. Who made them and when: hermes curator ledger --skill foo$/m);
+    assert.doesNotMatch(context, /skilletor diff/);
+
+    const forced = await sync(m.ctx, { force: true });
+    assert.deepEqual([forced.scopes[0]!.held, forced.scopes[0]!.updated.map((i) => i.key)], [undefined, ["hermes:skills/foo"]]);
+    assert.equal(readFileSync(m.hermesFile("foo/SKILL.md"), "utf8"), ENGINE_SKILL("line 1\nline 2\nline 3\n"));
+  } finally {
+    m.cleanup();
+  }
+});
+
+// B1 (k310): status shows a file only the disk has in an item it does not hold, as `added` – the
+// item is not held for it. The hook context of an item held for an edit says the added files
+// beside it stay with --force.
+test("status and hooks: an added file alone is shown, not held; beside an edit the hook says it stays", async () => {
+  const m = machine();
+  try {
+    await sync(m.ctx);
+    writeFileSync(m.hermesFile("foo/notes.md"), "learned\n");
+    const st = status(m.ctx).scopes[0]!;
+    assert.deepEqual([st.held, st.extraFiles], [undefined, [{ key: "hermes:skills/foo", paths: [".hermes/skills/foo/notes.md"] }]]);
+    const r = await sync(m.ctx);
+    assert.equal(r.scopes[0]!.held, undefined);
+    assert.equal(reportText(r), "");
+
+    writeFileSync(m.hermesFile("foo/SKILL.md"), "mine\n");
+    const st2 = status(m.ctx).scopes[0]!;
+    assert.deepEqual([st2.held, st2.extraFiles], [[{ key: "hermes:skills/foo", paths: [
+      { path: ".hermes/skills/foo/SKILL.md", change: "modified" }, { path: ".hermes/skills/foo/notes.md", change: "added" },
+    ] }], undefined]);
+    const context = reportHook(await sync(m.ctx)).additionalContext ?? "";
+    assert.match(context, /\n- skilletor keeps held items as they are, without updates, until the user decides\. Tell the user about them and let them decide; do not revert, merge or discard the edits yourself\. If the user chooses to discard them: skilletor sync --force \(it also overwrites every other conflict; files the render lacks stay\)$/);
   } finally {
     m.cleanup();
   }
@@ -522,6 +696,21 @@ test("another Hermes home: an item with local edits stays in the old home untouc
   } finally {
     m.cleanup();
   }
+  // Only an added file (B1, k310): it moves like any other item – the lock's files deleted in the
+  // old home, the added file left there.
+  const added = machine();
+  try {
+    await sync(added.ctx);
+    writeFileSync(added.hermesFile("foo/notes.md"), "learned\n");
+    const b = join(added.tmp.dir, "home-b");
+    mkdirSync(b);
+    const r = await sync({ ...added.ctx, hermesHome: b });
+    assert.equal(existsSync(added.hermesFile("foo/SKILL.md")), false);
+    assert.equal(readFileSync(added.hermesFile("foo/notes.md"), "utf8"), "learned\n");
+    assert.match(r.scopes[0]!.warnings.join("\n"), /: 2 item\(s\) removed from the old home; what is declared/);
+  } finally {
+    added.cleanup();
+  }
   // keepLocalEdits false: the move deletes it, as before.
   const off = machine(["hermes"], { keepLocalEdits: false });
   try {
@@ -556,6 +745,10 @@ test("diffItems: the render against the disk for each held copy; nothing for one
     ].join("\n"));
 
     assert.deepEqual(await diffItems(m.ctx, { name: "bar" }), { items: [], warnings: [] });
+    // An added file alone holds nothing (B1, k310), and diff still shows it.
+    writeFileSync(m.hermesFile("bar/notes.md"), "bar notes\n");
+    assert.deepEqual((await diffItems(m.ctx, { name: "bar" })).items.map((i) => i.diff.split("\n").slice(1).join("\n")),
+      ["--- /dev/null\n+++ b/notes.md\n@@ -0,0 +1 @@\n+bar notes\n"]);
     assert.deepEqual(await diffItems(m.ctx, { name: "nope" }), { items: [], warnings: [], unknown: true });
     assert.deepEqual(await diffItems(m.ctx, { type: "agent", name: "foo" }), { items: [], warnings: [], unknown: true });
   } finally {

@@ -1,4 +1,4 @@
-# Sources — adding, naming, links, layouts, `path`, entry fields
+# Sources — adding, naming, links, layouts, `path`, entry fields, trust
 
 ## `skilletor add` — name and address
 
@@ -86,3 +86,13 @@ for `skilletor trust <name>`, and the test copy stays until then.
 - An entry may omit `git`/`url`/`local` when another file gives the source one
   (`{ "ref": "v2" }` in `skilletor.local.json` pins the project's source); none in any file
   is a config error. A user entry without one is no user-scope source.
+
+## Trust
+
+`skilletor add` (or your own user config or `skilletor.local.json`) trusts a source. A
+backend from a cloned repo's committed `skilletor.json` — a source only it declares, or a
+`local`/`git`/`url` it adds to one of yours that ends up used — is neither fetched nor
+rendered until `skilletor trust <name>`, which trusts exactly the backend in use; a changed
+address or a switch of that backend (a `local` dir appearing or vanishing) lapses it. A
+project never changes what your user-scope items are built from. Trust means code
+execution, the same level as installing a plugin.

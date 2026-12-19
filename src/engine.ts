@@ -33,7 +33,7 @@ import { sweepUrlCache, urlCacheName, UrlSource } from "./sources/url.ts";
 import type { Source, SourceLocation } from "./sources/types.ts";
 import { scan, type Catalog, type CatalogItem } from "./catalog.ts";
 import { build, executables, rendersEmpty, type RenderContext } from "./render.ts";
-import { apply, heldEdits, isValidItemName, localEdits, renderVsDisk, type LocalEdit, type PlanItem } from "./apply.ts";
+import { apply, heldEdits, holds, isValidItemName, localEdits, renderVsDisk, type LocalEdit, type PlanItem } from "./apply.ts";
 import { unifiedDiff } from "./unidiff.ts";
 import { readLock, writeLock, type Lock, type LockEntry, type SkipReason } from "./lock.ts";
 import { State, type SourceRead } from "./state.ts";
@@ -1244,6 +1244,7 @@ async function syncScopeRun(
       sourceMoved: h.sourceMoved,
     };
     if (h.removal) item.removal = h.removal;
+    if (h.missing) item.missing = true;
     if (marks[h.key] !== mark) item.announce = true;
     (rep.held ??= []).push(item);
   }
@@ -1291,24 +1292,28 @@ async function syncScopeRun(
   return rep;
 }
 
+type StatusScope = StatusReport["scopes"][number];
+
 /** A scope's installed items with local edits on a target its `keepLocalEdits` names (k309), as the
- *  lock and the disk say now – what a sync would hold, short of edits that match the new render. */
-function heldOf(ctx: EngineContext, scope: ScopeName, scopeCfg: ScopeConfig, lock: Lock): NonNullable<StatusReport["scopes"][number]["held"]> {
+ *  lock and the disk say now: `held`, those a sync would hold, short of edits that match the new
+ *  render; `extraFiles`, those whose only edits are files the lock does not know (k310). */
+function heldOf(ctx: EngineContext, scope: ScopeName, scopeCfg: ScopeConfig, lock: Lock): Pick<StatusScope, "held" | "extraFiles"> {
   const keeps = scopeCfg.keepLocalEdits ?? [];
-  if (keeps.length === 0) return [];
+  if (keeps.length === 0) return {};
   const rc = rootContextOf(ctx, scope);
   const targetDir = targetDirOf(ctx, scope);
   const base = baseOf(ctx, scope);
-  const out: NonNullable<StatusReport["scopes"][number]["held"]> = [];
+  const held: NonNullable<StatusScope["held"]> = [];
+  const extraFiles: NonNullable<StatusScope["extraFiles"]> = [];
   for (const [key, entry] of Object.entries(lock)) {
     const h = parseLockKey(key).harness;
     if (isPluginKey(key) || h === undefined || !keeps.includes(h) || entry.skipped || entry.block || entry.partial) continue;
     const root = rootOfKey(rc, key) ?? targetDir;
     const edits = localEdits(key, root, entry);
-    if (edits.length === 0) continue;
-    out.push({ key, paths: edits.map((e) => ({ path: shownPath(base, targetDir, root, e.path), change: e.change })) });
+    if (holds(edits)) held.push({ key, paths: edits.map((e) => ({ path: shownPath(base, targetDir, root, e.path), change: e.change })) });
+    else if (edits.length > 0) extraFiles.push({ key, paths: edits.map((e) => shownPath(base, targetDir, root, e.path)) });
   }
-  return out;
+  return { ...(held.length ? { held } : {}), ...(extraFiles.length ? { extraFiles } : {}) };
 }
 
 /** A path of an item for a report: Claude paths relative to `.claude`, other roots named relative to
@@ -1715,8 +1720,9 @@ export async function resolveItems(given: EngineContext, opts: SyncOptions = {})
 // ---- diff --------------------------------------------------------------------
 
 export interface DiffReport {
-  /** Each held copy of the item (k309), per scope and target: a unified diff of its current render
-   *  (`a/`) against its files on disk (`b/`), paths relative to the item. */
+  /** Each copy of the item with local edits (k309) – held, or with files only the disk has (k310) –
+   *  per scope and target: a unified diff of its current render (`a/`) against its files on disk
+   *  (`b/`), paths relative to the item. */
   items: { key: string; scope: ScopeName; diff: string }[];
   warnings: string[];
   /** No item of that name is declared or installed in the scopes looked at. */
@@ -1726,11 +1732,12 @@ export interface DiffReport {
 }
 
 /**
- * `skilletor diff` (k309): for each copy of an item a sync holds for its local edits, the render
- * the sync would write against the files on disk. A sync's own steps up to the plan – config,
- * trust, sources, render – under the sync lock; nothing is written, neither a target, the lock
- * nor a record of the state. A copy not held prints nothing; a held copy no longer declared, or
- * rendering empty now, has no render to compare with and gets a warning.
+ * `skilletor diff` (k309): for each copy of an item with local edits on a target `keepLocalEdits`
+ * names – held, or with files only the disk has (k310) – the render the sync would write against
+ * the files on disk. A sync's own steps up to the plan – config, trust, sources, render – under
+ * the sync lock; nothing is written, neither a target, the lock nor a record of the state. A copy
+ * without local edits prints nothing; a held copy no longer declared, or rendering empty now, has
+ * no render to compare with and gets a warning.
  */
 export async function diffItems(given: EngineContext, want: { type?: ItemType; name: string }, opts: SyncOptions = {}): Promise<DiffReport> {
   return withSyncLock(given, async (state) => {
@@ -1772,8 +1779,7 @@ export async function diffItems(given: EngineContext, want: { type?: ItemType; n
         const own = parseLockKey(key).target;
         const dir = shownPath(base, targetDir, root, own);
         if (!it || it.skipped) {
-          const edits = localEdits(key, root, entry);
-          if (edits.length === 0) continue;
+          if (!holds(localEdits(key, root, entry))) continue; // the sync removes it; files only the disk has stay
           out.warnings.push(`${key} (${scope} scope) is held (local edits) but ${it ? "renders empty now" : "no longer declared"}: ` +
             `no render to compare ${dir} with`);
           continue;
@@ -2084,7 +2090,7 @@ function moveHermesHome(
     const edited = keepEdits
       ? moved.filter((key) => {
         const e = lock[key]!;
-        return !e.skipped && !e.block && !e.partial && localEdits(key, rootOfOld(key), e).length > 0;
+        return !e.skipped && !e.block && !e.partial && holds(localEdits(key, rootOfOld(key), e));
       })
       : [];
     apply([], {
@@ -2230,8 +2236,12 @@ export interface StatusReport {
     trustRequests: TrustRequest[];
     sourceVersions: Record<string, string>;
     /** Installed items whose files differ from the lock on a target `keepLocalEdits` names (k309):
-     *  a sync holds them. Each changed path as the sync report shows it. Absent when none. */
+     *  a file of the lock changed or gone, so a sync holds them. Each changed path as the sync
+     *  report shows it, files only the disk has (`added`) included. Absent when none. */
     held?: { key: string; paths: { path: string; change: LocalEdit["change"] }[] }[];
+    /** Installed items on such a target whose only edits are files the lock does not know (k310):
+     *  not held, never deleted by a sync. Each path as `held` shows it. Absent when none. */
+    extraFiles?: { key: string; paths: string[] }[];
   }[];
   /** The project dir is the home dir, so there is no project scope. Absent otherwise. */
   projectIsHome?: true;
@@ -2306,7 +2316,7 @@ export function status(given: EngineContext, opts: SyncOptions = {}): StatusRepo
     const installed = new Set(declared.filter((d) => d.installed).map((d) => d.key));
     const missing = new Map(skillsOf(ctx, scope, lock, installed).map((b) => [b.key, b.missing]));
     for (const d of declared) if (missing.has(d.key)) d.skillsMissing = missing.get(d.key);
-    const held = heldOf(ctx, scope, scopeCfg, lock);
+    const edits = heldOf(ctx, scope, scopeCfg, lock);
     out.scopes.push({
       scope,
       targets: active,
@@ -2320,7 +2330,7 @@ export function status(given: EngineContext, opts: SyncOptions = {}): StatusRepo
       })),
       trustRequests,
       sourceVersions,
-      ...(held.length ? { held } : {}),
+      ...edits,
     });
   }
   const trust = hookTrustWarning(ctx, targets);

@@ -32,7 +32,7 @@ const HARNESS_ACTIVATION: Partial<Record<Harness, string>> = { codex: CODEX_ACTI
  *  reaches a harness only as part of the plugin. */
 export const PLUGIN_ACTIVATION = "a file of the plugin: commit it";
 
-/** An adopted plugin item (k286): the files were there already, the lock owns them now. */
+/** An adopted item (plugin k286, kept k310): the files were there already, the lock owns them now. */
 export const ADOPTED = "adopted: already on disk as rendered";
 
 function activationOf(it: ItemChange, updated: boolean): string {
@@ -87,8 +87,9 @@ export interface ScopeReport {
   updated: ItemChange[];
   removed: ItemChange[];
   unchanged: ItemChange[];
-  /** Plugin items (k286) whose files were already on disk equal to the render and went into the
-   *  lock without `--force`, nothing written – a fresh checkout's committed copy (spec §6.3). Not
+  /** Plugin items (k286), and items of a `keepLocalEdits` target (k310), whose files were already
+   *  on disk equal to the render and went into the lock without `--force`, nothing written – a
+   *  fresh checkout's committed copy, a file the user put there (spec §6.3). Not
    *  in `unchanged`; shown in the text report, never by the hooks. Absent when empty. */
   adopted?: ItemChange[];
   /** Declared items that render empty (spec §5): not applicable, not an error.
@@ -130,6 +131,9 @@ export interface HeldItem extends ItemChange {
   sourceMoved: boolean;
   /** The sync would have removed it: no longer declared, or now rendering empty. */
   removal?: "undeclared" | "renders-empty";
+  /** Every file of its lock entry is gone (k310), e.g. a skill Hermes' curator archived:
+   *  `sync --force` installs it anew. */
+  missing?: true;
   /** First seen, or its render moved since it was last reported (spec §8): the hooks tell the
    *  model about it; without it they stay quiet about the item. */
   announce?: true;
@@ -196,21 +200,31 @@ export function diffOperand(it: { type: ItemType; name: string }): string {
   return it.type === "skill" ? it.name : `${it.type}:${it.name}`;
 }
 
-/** A held item's paths: `.hermes/skills/foo/SKILL.md modified, .hermes/skills/foo/notes.md added`. */
+/** A held item's paths: `.hermes/skills/foo/SKILL.md modified, .hermes/skills/foo/notes.md added`;
+ *  one whose every file is gone says it is missing first (k310). */
 function heldPaths(h: HeldItem): string {
-  return h.paths.map((p) => `${p.path} ${p.change}`).join(", ");
+  const paths = h.paths.map((p) => `${p.path} ${p.change}`).join(", ");
+  return h.missing ? `missing (${paths})` : paths;
 }
 
-/** The text report's line of a held item (k309), after `held (local edits): <key> — `. */
+/** What `sync --force` does besides (k310): it overwrites every other conflict, and leaves the files
+ *  the render lacks – said when a held item lists an `added` path. */
+function forceAlso(h: HeldItem[]): string {
+  return `(it also overwrites every other conflict${h.some((x) => x.paths.some((p) => p.change === "added")) ? "; files the render lacks stay" : ""})`;
+}
+
+/** The text report's line of a held item (k309), after `held (local edits): <key> — `. The choice
+ *  is the user's (k310): the line says what each command does, not what to run. */
 function heldText(h: HeldItem): string {
-  const force = "(and overwrites every other conflict)";
+  const force = `skilletor sync --force ${forceAlso([h])}`;
   if (h.removal) {
     const why = h.removal === "undeclared" ? "no longer declared" : "renders empty now";
-    return `${heldPaths(h)}; ${why} — not removed until you decide: skilletor sync --force removes it with its edits ${force}`;
+    return `${heldPaths(h)}; ${why} — not removed until you decide; if you choose to remove it with its edits: ${force}`;
   }
-  const moved = h.sourceMoved ? "the source changed too — not updated" : "the source is unchanged — kept";
-  return `${heldPaths(h)}; ${moved} until you decide: skilletor diff ${diffOperand(h)} shows the edits, ` +
-    `skilletor sync --force discards them ${force}`;
+  const moved = h.sourceMoved ? "the source changed too" : "the source is unchanged";
+  if (h.missing) return `${heldPaths(h)}; ${moved} — not reinstalled until you decide; if you choose to reinstall it: ${force}`;
+  return `${heldPaths(h)}; ${moved} — ${h.sourceMoved ? "not updated" : "kept"} until you decide: skilletor diff ${diffOperand(h)} ` +
+    `shows the edits; if you choose to discard them: ${force}`;
 }
 
 export function hasNotable(r: SyncReport): boolean {
@@ -255,8 +269,10 @@ function heldContext(scope: string, h: HeldItem): string {
   const mark = h.target !== "claude" ? ` (${h.target})` : "";
   const state = h.removal
     ? `${h.removal === "undeclared" ? "no longer declared" : "renders empty now"}, so it is not removed`
-    : h.sourceMoved ? "the source changed too, so it gets no update" : "the source is unchanged";
-  const show = h.removal ? "" : ` Show the edits: skilletor diff ${diffOperand(h)}.`;
+    : h.missing
+      ? `the source ${h.sourceMoved ? "changed too" : "is unchanged"}, so it is not reinstalled; if the user chooses, skilletor sync --force reinstalls it`
+      : h.sourceMoved ? "the source changed too, so it gets no update" : "the source is unchanged";
+  const show = h.removal || h.missing ? "" : ` Show the edits: skilletor diff ${diffOperand(h)}.`;
   const ledger = h.target === "hermes" ? ` Who made them and when: hermes curator ledger --skill ${h.name}` : "";
   return `held (local edits) in ${scope} scope: ${h.type} ${h.name}@${h.source}${mark} — ${heldPaths(h)}; ${state}.${show}${ledger}`.replace(/\.$/, "");
 }
@@ -348,8 +364,8 @@ export function reportHook(report: SyncReport, where?: string): { systemMessage?
   for (const { scope, h } of held) ctx.push(`- ${heldContext(scope, h)}`);
   if (held.length) {
     ctx.push("- skilletor keeps held items as they are, without updates, until the user decides. Tell the user about them and let " +
-      "them decide; do not revert, merge or discard the edits yourself. Discarding them is: skilletor sync --force " +
-      "(it also overwrites every other conflict)");
+      "them decide; do not revert, merge or discard the edits yourself. If the user chooses to discard them: skilletor sync --force " +
+      forceAlso(held.map((x) => x.h)));
   }
   return { systemMessage, additionalContext: ctx.length ? ctx.map(displaySafe).join("\n") : undefined };
 }

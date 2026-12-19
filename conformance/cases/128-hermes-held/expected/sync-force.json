@@ -8,14 +8,7 @@
           "path": ".hermes/skills/greet/SKILL.md"
         }
       ],
-      "removed": [
-        {
-          "key": "hermes:skills/old",
-          "name": "old",
-          "source": "shared",
-          "type": "skill"
-        }
-      ],
+      "removed": [],
       "scope": "user",
       "skipped": [],
       "trustRequests": [],

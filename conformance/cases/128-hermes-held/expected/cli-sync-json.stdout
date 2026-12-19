@@ -42,21 +42,6 @@
             }
           ],
           "sourceMoved": true
-        },
-        {
-          "key": "hermes:skills/old",
-          "type": "skill",
-          "name": "old",
-          "source": "shared",
-          "target": "hermes",
-          "paths": [
-            {
-              "path": ".hermes/skills/old/learned.md",
-              "change": "added"
-            }
-          ],
-          "sourceMoved": false,
-          "removal": "undeclared"
         }
       ]
     },

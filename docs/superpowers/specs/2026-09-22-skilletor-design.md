@@ -794,26 +794,39 @@ has recorded the new format, no further sync runs for it.
 - If a managed file diverges from the lock hash (edited locally), the source wins; the
   report names the overwritten file – unless the item's target keeps local edits (below).
 - **Held: local edits kept** (k309). On a target `keepLocalEdits` (§3) names – Hermes by
-  default, whose agent and curator patch the skills they use – an installed item whose
-  files differ from its lock entry is *held*: a file the entry owns changed (bytes; the
-  executable bit is no edit), gone or no longer a file, or, in a skill's own directory, a
+  default, whose agent and curator patch the skills they use – an installed item a file of
+  whose lock entry changed (bytes; the executable bit is no edit), is gone or is no longer a
+  file is *held*; every file gone (a skill's directory moved away – Hermes' curator archives
+  to `skills/.archive/`) makes it `missing`, held all the same. In a skill's own directory a
   file or link the entry does not know (Hermes' transient directories aside: `.venv`, `venv`,
   `env`, `.env`, `node_modules`, `__pycache__`, `.pytest_cache`, `.mypy_cache`,
-  `.ruff_cache`, `.git`). An edit that equals the new render (the same bytes, a path the
+  `.ruff_cache`, `.git`) is an `added` edit, but holds nothing (k310): the item updates beside
+  it and no sync deletes it (a removal deletes the lock's files only); a held item's report
+  names it with the rest. An edit that equals the new render (the same bytes, a path the
   render drops too) is none. A held item gets nothing written or deleted and keeps its lock
   entry, whether its render changed (`sourceMoved`), the config no longer declares it
-  (`removal: "undeclared"`) or it renders empty now (`removal: "renders-empty"`); its
-  unowned files count as its edits, not as conflicts. Never held: a plugin item (`plugin:`),
-  a Codex rules section, an entry left partial (§6.2), and every item under `--force`, which
-  overwrites and removes as before – files the lock does not own stay. Other targets behave,
-  and report, byte for byte as before. The sync report lists held items under `held`
-  (target, item, paths as the report shows paths, `sourceMoved`, `removal`); the text report
-  one line each: `held (local edits): <key> — <path> modified|deleted|added, …; the source is
-  unchanged — kept|the source changed too — not updated until you decide: skilletor diff
-  <name> shows the edits, skilletor sync --force discards them (and overwrites every other
-  conflict)`, for a removal `no longer declared|renders empty now — not removed until you
-  decide: skilletor sync --force removes it with its edits (…)`. `skilletor diff` (§7) shows
-  the edits.
+  (`removal: "undeclared"`) or it renders empty now (`removal: "renders-empty"`). An unowned
+  file at a path the render has is taken into the lock without `--force` when its bytes equal
+  the render's (k310, as `adoptIdentical`, the bit no edit: the write fixes it), reported
+  `adopted` when that is all; with other bytes it is a conflict, as on every target. The
+  check runs before the item's first write; should a file of the item turn out, in the write
+  loop, to hold bytes that are neither the lock's nor the render's (an edit since the check),
+  the item is held there (k310): no further file of it is written, the lock owns what landed
+  with the entry marked partial (as after an error, §6.2). Never held by the check: a plugin
+  item (`plugin:`), a Codex rules section, an entry left partial (§6.2 – the write loop still
+  holds it), and every item under `--force`, which overwrites the edited files, restores the
+  deleted ones (reinstalls a missing item) and removes as before – files the render lacks
+  stay. Other targets behave, and report, byte for byte as before. The sync report lists held
+  items under `held` (target, item, paths as the report shows paths, `sourceMoved`, `removal`,
+  `missing`); the text report one line each: `held (local edits): <key> — <path>
+  modified|deleted|added, …; the source is unchanged — kept|the source changed too — not
+  updated until you decide: skilletor diff <name> shows the edits; if you choose to discard
+  them: skilletor sync --force (it also overwrites every other conflict)` – `; files the render
+  lacks stay` inside the parentheses when an `added` path is listed – for a removal `no longer
+  declared|renders empty now — not removed until you decide; if you choose to remove it with
+  its edits: skilletor sync --force (…)`, for a missing item `<key> — missing (<paths>); the
+  source … — not reinstalled until you decide; if you choose to reinstall it: skilletor sync
+  --force (…)`. `skilletor diff` (§7) shows the edits.
 - Only what is in the lock – or a plain-path file `--force` replaces – is ever deleted.
 - **One path ignoring case** (k136). A lock key that changes only in case (`Foo@a` →
   `foo@a`, a source renaming `skills/Foo` to `skills/foo`), or a file of an item renamed so,
@@ -1174,7 +1187,7 @@ skilletor install <item>… [--project]     # name@source, or type:name@source w
                                           # wildcard (type required); bundle:name@source a bundle
 skilletor uninstall <item>… [--project]   # a wildcard or bundle entry is removed as written
 skilletor sync | check | status           # --scope user|project|all, --json, --force
-skilletor diff [type:]<name> [--scope …]  # a held item's render against its files (k309)
+skilletor diff [type:]<name> [--scope …]  # an edited item's render against its files (k309)
 skilletor trust <source>
 skilletor hook <event>                    # for hooks.json only
 ```
@@ -1256,17 +1269,18 @@ installed.
 `status` marks an item a sync would hold (§6.3) – found by the lock and the disk alone, no
 source read – `(held (local edits): <path> <change>, …)` after a declared item, `(in lock, not
 declared; held (local edits): …)` after an orphan; `--json` lists them per scope under `held`
-(`key`, `paths`). `check` does not count a drift of an entry the last sync held (its record in
+(`key`, `paths`). An item whose only edits are files the lock does not know (k310) is marked
+`(local edits, not held: <path> added, …)`, in `--json` under `extraFiles` (`key`, `paths`). `check` does not count a drift of an entry the last sync held (its record in
 `held.json`, §6.5) – an orphan, a missing or layout drift – whatever `unreached.json` holds.
 
 `diff [type:]<name>` (k309) runs a sync's steps up to its plan – config, trust, sources,
 render – under the sync lock, writes nothing (no target, lock or state record), and prints for
-each held copy of the item a unified diff (three lines of context, `diff -u` format, skilletor's
+each copy of the item with local edits – held, or with files only the disk has – a unified diff (three lines of context, `diff -u` format, skilletor's
 own) of the render (`a/<path in the item>`, `/dev/null` for a file it lacks) against the files
 on disk (`b/…`), under the line `# <key> (<scope> scope): a/ is the current render, b/ the files
 in <item path>`; a file that is no UTF-8 text is `Binary files a/x and b/x differ`. Every path
 where render and disk differ is shown, not only the edits. The name matches ignoring case,
-`type:` narrows it, `--scope` too. An item that is not held prints nothing; a held one without a
+`type:` narrows it, `--scope` too. An item without local edits prints nothing; a held one without a
 render (no longer declared, rendering empty) is a warning on stderr; both exit 0. A name no
 scope in reach declares or installs, or an unknown type, is exit 2 on stderr.
 
@@ -1436,11 +1450,14 @@ resolves – not the directory of each command it runs.
   them (`skilletor: 1 item(s) held (local edits)`); the `additionalContext` names each –
   `- held (local edits) in user scope: skill foo@mine (hermes) — <paths>; the source is
   unchanged|the source changed too, so it gets no update|no longer declared, so it is not
-  removed. Show the edits: skilletor diff foo` (no `diff` for a removal), for a Hermes item
-  `. Who made them and when: hermes curator ledger --skill foo` – then one line that asks the
-  model to tell the user and leave the decision to them, not to revert, merge or discard the
-  edits itself, naming `skilletor sync --force` as the way to discard them. The CLI's sync
-  report lists them every time.
+  removed. Show the edits: skilletor diff foo` (no `diff` for a removal or a missing item, which
+  says `missing (<paths>); the source …, so it is not reinstalled; if the user chooses,
+  skilletor sync --force reinstalls it`), for a Hermes item `. Who made them and when: hermes
+  curator ledger --skill foo` – then one line that asks the model to tell the user and leave
+  the decision to them, not to revert, merge or discard the edits itself: `If the user chooses
+  to discard them: skilletor sync --force (it also overwrites every other conflict)`, with
+  `; files the render lacks stay` inside the parentheses when a held item lists an added file (k310). The
+  CLI's sync report lists them every time.
 - What skilletor reports, in a hook or on the CLI, never carries a control character (C0 but
   tab, DEL, C1), a Unicode bidi control, a line or paragraph separator or an invisible
   zero-width character raw: whatever a config, a source or git's output puts into a line

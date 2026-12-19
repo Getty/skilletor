@@ -16,40 +16,55 @@ Fixed by hand? `skilletor sync` installs the item now.
 
 ## Held: local edits — `keepLocalEdits`
 
-On a target `keepLocalEdits` names (default `["hermes"]`), an installed item whose files differ
-from its lock entry is **held**: an owned file modified (bytes; not the executable bit) or
-deleted, or a file the lock does not know added in a skill's directory (`.venv`, `venv`,
-`env`, `.env`, `node_modules`, `__pycache__`, `.pytest_cache`, `.mypy_cache`, `.ruff_cache`,
-`.git` aside). Nothing of it is written or deleted and its lock entry stays: no update when
-the source moves, no removal when no longer declared or rendering empty; its unowned files
-are its edits, not conflicts. Edits that equal the new render are none — the item updates.
-Never held: plugin items (`plugin:`), Codex rule sections, a partial entry. Targets not named
-overwrite and report `overwritten` as before.
+On a target `keepLocalEdits` names (default `["hermes"]`), an installed item is **held** when
+a file of its lock entry was modified (bytes; not the executable bit) or deleted; every file
+gone (a skill directory Hermes' curator archived to `skills/.archive/`) makes it `missing`,
+held all the same. Nothing of it is written or deleted and its lock entry stays: no update
+when the source moves, no reinstall, no removal when no longer declared or rendering empty.
+Edits that equal the new render are none — the item updates. Never held: plugin items
+(`plugin:`), Codex rule sections, a partial entry (but see the write below). Targets not
+named overwrite and report `overwritten` as before.
+
+- **Added files hold nothing.** A file the lock does not know in a skill's directory (`.venv`,
+  `venv`, `env`, `.env`, `node_modules`, `__pycache__`, `.pytest_cache`, `.mypy_cache`,
+  `.ruff_cache`, `.git` aside) is shown as `added`: the item updates beside it and no sync,
+  `--force` included, deletes it. One at a path the new render has is taken into the lock
+  (`adopted`) when its bytes are the render's, else it is a conflict (above).
+- **An edit landing while the sync writes** the item holds it there: no further file of it is
+  written, the lock owns what landed under a partial entry, and the next sync holds it again
+  until the user decides.
 
 ```
-held (local edits): hermes:skills/greet — .hermes/skills/greet/SKILL.md modified, .hermes/skills/greet/notes.md added; the source is unchanged — kept until you decide: skilletor diff greet shows the edits, skilletor sync --force discards them (and overwrites every other conflict)
+held (local edits): hermes:skills/greet — .hermes/skills/greet/SKILL.md modified, .hermes/skills/greet/notes.md added; the source changed too — not updated until you decide: skilletor diff greet shows the edits; if you choose to discard them: skilletor sync --force (it also overwrites every other conflict; files the render lacks stay)
 ```
 
-Instead of `the source is unchanged — kept`: `the source changed too — not updated`; for a
-removal, `no longer declared` / `renders empty now — not removed until you decide: skilletor
-sync --force removes it with its edits (…)`. `--json`: `held: [{key, type, name, source,
-target, paths: [{path, change}], sourceMoved, removal?, announce?}]` (`removal`:
-`undeclared` | `renders-empty`); a held item is also in `unchanged`.
+Instead of `the source changed too — not updated`: `the source is unchanged — kept`;
+`; files the render lacks stay` only when an `added` path is listed. A removal: `<key> — <paths>;
+no longer declared` (or `renders empty now`) `— not removed until you decide; if you choose to
+remove it with its edits: skilletor sync --force (…)`. A missing item: `<key> — missing (<path>
+deleted, …); the source is unchanged — not reinstalled until you decide; if you choose to
+reinstall it: skilletor sync --force (…)`. `--json`: `held: [{key, type, name, source, target,
+paths: [{path, change}], sourceMoved, removal?, missing?, announce?}]` (`removal`: `undeclared`
+| `renders-empty`; `missing`: `true`); a held item is also in `unchanged`.
 
 - `status`: `✓ hermes:skills/greet @mine (held (local edits): <path> modified, …)`, an orphan
-  `(in lock, not declared; held (local edits): …)`; `--json`: `held: [{key, paths}]` per scope.
+  `(in lock, not declared; held (local edits): …)`; an item with added files only
+  `✓ hermes:skills/bar @mine (local edits, not held: .hermes/skills/bar/notes.md added)`.
+  `--json` per scope: `held: [{key, paths}]`, `extraFiles: [{key, paths}]` (`paths`: strings).
 - Hooks (Claude Code, Codex, Hermes) put a hold into the model's context once — first seen,
   again when its source moves or it stops being declared — asking it to tell the user and let
-  them decide; a Hermes skill adds `hermes curator ledger --skill <name>` (who edited it, when).
-- `skilletor diff [type:]<name> [--scope user|project|all]`: per held copy a unified diff, the
-  render (`a/`) against the disk (`b/`), under `# <key> (<scope> scope): …` — every path that
-  differs. Not held: no output, exit 0; held without a render (undeclared, empty): a stderr
-  warning, exit 0; a name no scope declares or installs, or a type other than `skill`,
-  `agent`, `rule`: exit 2. Writes nothing; waits for the sync lock like a sync.
+  them decide (`If the user chooses to discard them: skilletor sync --force …`); a Hermes skill
+  adds `hermes curator ledger --skill <name>` (who edited it, when).
+- `skilletor diff [type:]<name> [--scope user|project|all]`: per copy with local edits (held,
+  or with added files only) a unified diff, the render (`a/`) against the disk (`b/`), under
+  `# <key> (<scope> scope): …` — every path that differs. No local edits: no output, exit 0;
+  held without a render (undeclared, empty): a stderr warning, exit 0; a name no scope
+  declares or installs, or a type other than `skill`, `agent`, `rule`: exit 2. Writes nothing;
+  waits for the sync lock like a sync.
 - The user decides. Keep: carry the edits into the source, push, `sync` — an edit equal to
-  the render is no edit, so the item updates. Discard: `sync --force` overwrites the item
-  with the render (files the lock does not own stay), removes an undeclared one, and
-  **overwrites every other conflict too**.
+  the render is no edit, so the item updates. Discard: `sync --force` overwrites changed
+  files, restores deleted ones (reinstalls a missing item), removes an undeclared one; files
+  the render lacks stay — and it **overwrites every other conflict too**.
 
 ## Overlapping entries
 
@@ -62,7 +77,8 @@ everything it installed.
 ## Partial syncs
 
 A sync that stopped midway (a write error) keeps what it wrote; `status` marks the item
-`(partial: the last sync stopped midway)` and the next session resumes it.
+`(partial: the last sync stopped midway)` and the next session resumes it. An edit that
+landed while the sync wrote leaves a partial entry too, held (§ Held above).
 
 ## When a sync is due — `check`
 

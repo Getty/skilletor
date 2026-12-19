@@ -29,26 +29,17 @@
           "sourceMoved": true,
           "target": "hermes",
           "type": "skill"
-        },
-        {
-          "announce": true,
-          "key": "hermes:skills/old",
-          "name": "old",
-          "paths": [
-            {
-              "change": "added",
-              "path": ".hermes/skills/old/learned.md"
-            }
-          ],
-          "removal": "undeclared",
-          "source": "shared",
-          "sourceMoved": false,
-          "target": "hermes",
-          "type": "skill"
         }
       ],
       "overwritten": [],
-      "removed": [],
+      "removed": [
+        {
+          "key": "hermes:skills/old",
+          "name": "old",
+          "source": "shared",
+          "type": "skill"
+        }
+      ],
       "scope": "user",
       "skipped": [],
       "trustRequests": [],

@@ -53,9 +53,13 @@ installed before); the note says so. That copy is rendered with `harness == "cod
 Hermes' agent and curator patch the skills they use. skilletor leaves such a skill as it is –
 **held**: no update, no removal, its lock entry unchanged – and says so in every sync report,
 in `status`, and once in the session's context (again when its source moves), with
-`hermes curator ledger --skill <name>` for who changed it and when. `skilletor diff <name>` shows
-the edits against the current render; `skilletor sync --force` discards them. Hermes' own
-`.usage.json` and ledger files live beside the skills, not in them, and are no edits. This is
+`hermes curator ledger --skill <name>` for who changed it and when. A skill the curator archived
+(moved to `skills/.archive/`) is held as `missing`, not installed anew. A file Hermes only adds
+to a skill (`skill_manage write_file`) holds nothing: `status` shows it, the skill still
+updates, no sync deletes it. `skilletor diff <name>` shows the edits against the current
+render; if you choose to discard them, `skilletor sync --force` puts the render back (and
+reinstalls a missing skill); files the render lacks stay. Hermes' own `.usage.json` and ledger files live
+beside the skills, not in them, and are no edits. This is
 `keepLocalEdits`' default `["hermes"]`
 ([Local edits](configuration.md#local-edits-keeplocaledits),
 [Edited in place](usage.md#edited-in-place-held-not-overwritten)).

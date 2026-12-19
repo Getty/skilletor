@@ -165,10 +165,11 @@ skilletor source remove getty
   runtime: [The runtime](docs/how-it-works.md#the-runtime).
 - **A conflict.** `skilletor sync --force` overwrites unmanaged files reported as conflicts
   with the render ([Git & your own skills](docs/usage.md#git--your-own-skills)).
-- **`held (local edits)`.** An installed item was changed in place on a target that keeps
-  local edits — Hermes by default, whose agent improves its skills — so the sync leaves it
-  as it is, without updates. `skilletor diff <name>` shows the edits, `skilletor sync --force`
-  discards them ([Edited in place](docs/usage.md#edited-in-place-held-not-overwritten)).
+- **`held (local edits)`.** A file of an installed item was changed or deleted in place on a
+  target that keeps local edits — Hermes by default, whose agent improves its skills — so the
+  sync leaves it as it is, without updates. `skilletor diff <name>` shows the edits; if you
+  choose to discard them, `skilletor sync --force` puts the render back (files the render lacks stay)
+  ([Edited in place](docs/usage.md#edited-in-place-held-not-overwritten)).
 - **`timed out acquiring sync lock`.** Another skilletor run holds the lock; run the command
   again ([CLI reference](docs/reference.md)).
 

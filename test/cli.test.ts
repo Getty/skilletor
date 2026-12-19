@@ -155,8 +155,8 @@ test("k309: sync holds an edited Hermes skill; status marks it; diff shows it, e
   const s = runCli(["sync", ...pd], env);
   assert.equal(s.status, 0, s.stderr);
   assert.equal(s.stdout, "skilletor: user scope\n  held (local edits): hermes:skills/foo — .hermes/skills/foo/SKILL.md modified; " +
-    "the source is unchanged — kept until you decide: skilletor diff foo shows the edits, skilletor sync --force discards them " +
-    "(and overwrites every other conflict)\n");
+    "the source is unchanged — kept until you decide: skilletor diff foo shows the edits; if you choose to discard them: " +
+    "skilletor sync --force (it also overwrites every other conflict)\n");
   const j = JSON.parse(runCli(["sync", "--json", ...pd], env).stdout);
   assert.deepEqual(j.scopes[0].held, [{
     key: "hermes:skills/foo", type: "skill", name: "foo", source: "s", target: "hermes",
@@ -186,6 +186,12 @@ test("k309: sync holds an edited Hermes skill; status marks it; diff shows it, e
   const type = runCli(["diff", "bogus:foo", ...pd], env);
   assert.deepEqual([type.status, type.stdout, type.stderr], [2, "", "skilletor: diff: unknown item type bogus in bogus:foo (skill, agent or rule)\n"]);
   assert.equal(readFileSync(join(home, ".hermes/skills/foo/SKILL.md"), "utf8"), edited, "diff writes nothing");
+
+  // k310: a file only the disk has, alone, holds nothing; status shows it all the same.
+  writeFileSync(join(home, ".hermes/skills/bar/notes.md"), "notes\n");
+  assert.match(runCli(["status", ...pd], env).stdout, /^ {2}✓ hermes:skills\/bar @s \(local edits, not held: \.hermes\/skills\/bar\/notes\.md added\)$/m);
+  assert.deepEqual(JSON.parse(runCli(["status", "--json", ...pd], env).stdout).scopes[0].extraFiles,
+    [{ key: "hermes:skills/bar", paths: [".hermes/skills/bar/notes.md"] }]);
 });
 
 // k48: bundles and patterns through the real binary, with HOME in a temp dir.

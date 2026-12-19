@@ -27,20 +27,9 @@
               "path": ".hermes/skills/greet/SKILL.md"
             }
           ]
-        },
-        {
-          "key": "hermes:skills/old",
-          "paths": [
-            {
-              "change": "added",
-              "path": ".hermes/skills/old/learned.md"
-            }
-          ]
         }
       ],
-      "orphans": [
-        "hermes:skills/old"
-      ],
+      "orphans": [],
       "scope": "user",
       "sourceVersions": {
         "shared": "git:1c97366"

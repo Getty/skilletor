@@ -34,8 +34,8 @@ Commands:
   sync                  Reconcile installed items with the config
   check                 Report whether a sync is due (writes nothing)
   status                Show declared vs. installed items
-  diff <[type:]name>    Show the local edits of a held item: its render
-                        against its files on disk (nothing if none is held)
+  diff <[type:]name>    Show the local edits of an item: its render against
+                        its files on disk (nothing if it has none)
   add [name] <spec>     Add and trust a source, then sync
   source list           List declared sources
   source remove <name>  Remove a source, then sync
@@ -61,7 +61,7 @@ Options:
   --json                Machine-readable output
                         (sync, check, status, source list, available)
   --force               sync: overwrite conflicting files with the render,
-                        and discard the local edits of held items;
+                        and held items' edited or deleted files too;
                         source remove: remove even if items are installed
   --project-dir <dir>   Project root (default: git top level of cwd, else cwd)
   -h, --help            Show this help (anywhere; nothing else runs)
@@ -219,8 +219,10 @@ function statusText(report: ReturnType<typeof status>): string {
     // Name the targets unless they are just claude (output unchanged for Claude-only users).
     const claudeOnly = s.targets.length === 1 && s.targets[0] === "claude";
     lines.push(claudeOnly ? `${s.scope} scope:` : `${s.scope} scope (${s.targets.join(", ") || "no targets"}):`);
-    // Local edits a sync keeps (k309), after the item they belong to.
+    // Local edits a sync keeps (k309), after the item they belong to; files only the disk has in
+    // an item it does not hold (k310) too.
     const held = new Map((s.held ?? []).map((h) => [h.key, `held (local edits): ${h.paths.map((p) => `${p.path} ${p.change}`).join(", ")}`]));
+    for (const x of s.extraFiles ?? []) held.set(x.key, `local edits, not held: ${x.paths.map((p) => `${p} added`).join(", ")}`);
     for (const d of s.declared) {
       const mark = d.installed ? "✓" : d.skipped ? "-" : "·";
       const note = (d.skipped ? " (skipped: renders empty)" : "") +

@@ -12,8 +12,8 @@ skilletor install bundle:perl@shared      # a bundle; offers to add sources it n
 skilletor uninstall <item>... [--project] # [type:]name@source (no type: every list); wildcards, bundle: as written
 skilletor sync | check | status           # --scope user|project|all, --json, --project-dir <dir>
 skilletor sync --force                    # overwrite files reported as conflicts with the render,
-                                          # and discard the local edits of held items
-skilletor diff [type:]<name> [--scope user|project|all]   # a held item's render against its files on disk
+                                          # and held items' edited or deleted files too
+skilletor diff [type:]<name> [--scope user|project|all]   # an edited item's render against its files on disk
 skilletor trust <source>
 ```
 
@@ -24,14 +24,15 @@ stopped midway), or the vars changed since the last sync rendered with them (in 
 also its git remote; the first check after upgrading counts once). What the last sync could
 not install although its source was there (an item the source lacks, a conflict) does not
 count again until a sync runs anyway – also when nothing of that source got installed.
-`diff` prints, per held copy of the item (`keepLocalEdits`, [Edited in
-place](usage.md#edited-in-place-held-not-overwritten)), a unified diff of the render (`a/`)
-against the files on disk (`b/`), under a `#` line naming the lock key and scope; nothing for
-an item no sync holds, with a warning on stderr for a held one that has no render (no longer
-declared, rendering empty) – exit 0 either way. A name no scope declares or installs, or a type
+`diff` prints, per copy of the item with local edits (`keepLocalEdits`, [Edited in
+place](usage.md#edited-in-place-held-not-overwritten)) – held, or with files only the disk has –
+a unified diff of the render (`a/`) against the files on disk (`b/`), under a `#` line naming
+the lock key and scope; nothing for an item without local edits, with a warning on stderr for a
+held one that has no render (no longer declared, rendering empty) – exit 0 either way. A name no scope declares or installs, or a type
 other than `skill`, `agent` or `rule`, is exit 2. It writes nothing, and holds the sync lock
-while it reads the sources. `status --json` lists held items under `held`, a sync's `--json`
-under `held` with `target`, `paths`, `sourceMoved`, `removal`, and `announce` on the first
+while it reads the sources. `status --json` lists held items under `held` and items with only
+added files under `extraFiles`, a sync's `--json` held items under `held` with `target`, `paths`,
+`sourceMoved`, `removal`, `missing`, and `announce` on the first
 report of a hold or of its source moving (the one the hooks pass on); `check` does not count them.
 `--project-dir` goes with every command; any other option a command does not list is a
 usage error, and so are a value on `--json`, `--force` or `--project` (`--json=1`), a

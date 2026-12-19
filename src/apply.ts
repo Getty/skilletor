@@ -9,9 +9,11 @@
 // at a claimed path. Nothing is ever written or deleted through such a link; links
 // above the item's path (a linked `skills` dir) are followed. Managed files that
 // drifted from their lock hash are overwritten and reported – unless the item's key keeps local
-// edits (`keepLocalEdits`, k309): then an item whose files differ from its lock entry is held,
-// nothing of it written or removed and its entry kept, until `force`. An error thrown after the
-// first write still leaves a lock that owns what landed (entries marked partial), so a
+// edits (`keepLocalEdits`, k309): then an item a file of whose lock entry changed or went is held,
+// nothing of it written or removed and its entry kept, until `force`; a file only the disk has
+// holds nothing (k310), and one at an output path with the render's bytes is adopted. An error
+// thrown after the first write – or, on such a key, an edit that lands between the check and the
+// writes (k310) – still leaves a lock that owns what landed (entries marked partial), so a
 // retry resumes instead of calling skilletor's own output a conflict. Paths equal ignoring
 // case that are one file on disk (a case-insensitive file system, k136) are one path: an item
 // owns what its old entry, or another entry leaving the lock, holds under the other spelling,
@@ -68,13 +70,15 @@ export interface ApplyOptions {
   /** Lock keys to preserve untouched even if absent from the plan (e.g. an
    *  offline or untrusted source whose items must not be deleted). */
   keep?: string[];
-  /** Lock keys whose installed files keep their local edits (spec §6.3, k309): an item whose
-   *  files differ from its lock entry is held – unless `force`. Default: none. */
+  /** Lock keys whose installed files keep their local edits (spec §6.3, k309): an item a file of
+   *  whose lock entry changed or went is held, and a file the lock does not own at an output path
+   *  with the render's bytes is adopted – unless `force`. Default: none. */
   keepLocalEdits?: (key: string) => boolean;
 }
 
-/** One local edit of a held item (k309): a path relative to the key's root that differs from the
- *  lock – its file changed (or is no file any more), gone, or not in the lock at all. */
+/** One local edit of an item (k309): a path relative to the key's root that differs from the
+ *  lock – its file changed (or is no file any more), gone, or not in the lock at all. Only the
+ *  first two hold the item (k310, `holds`). */
 export interface LocalEdit {
   path: string;
   change: "modified" | "deleted" | "added";
@@ -84,12 +88,32 @@ export interface LocalEdit {
  *  as it was. */
 export interface Held {
   key: string;
-  /** The edits that differ from what the sync would make of the item, sorted by path. */
+  /** The edits that differ from what the sync would make of the item, sorted by path: those
+   *  that hold it, and the files only the disk has beside them. */
   paths: LocalEdit[];
   /** The render differs from the lock entry: the source (or what renders it) moved since. */
   sourceMoved: boolean;
   /** The sync would have removed the item: it is no longer declared, or now renders empty. */
   removal?: "undeclared" | "renders-empty";
+  /** Every file of its lock entry is gone (k310): a skill's directory moved away, e.g. archived by
+   *  Hermes' curator. `force` installs it anew. */
+  missing?: true;
+}
+
+/** Do these local edits hold their item (k310)? A file of the lock entry changed or gone does; a
+ *  file only the disk has (`added`) never – it is shown, kept, and no reason to stop an update. */
+export function holds(edits: LocalEdit[]): boolean {
+  return edits.some((e) => e.change !== "added");
+}
+
+/** A held item's record: its edits, and whether they leave none of its lock entry's files. */
+function heldItem(key: string, entry: LockEntry, paths: LocalEdit[], sourceMoved: boolean, removal?: Held["removal"]): Held {
+  const h: Held = { key, paths, sourceMoved };
+  if (removal) h.removal = removal;
+  const gone = new Set(paths.filter((e) => e.change === "deleted").map((e) => e.path));
+  const files = Object.keys(entry.files);
+  if (files.length > 0 && files.every((rel) => gone.has(rel))) h.missing = true;
+  return h;
 }
 
 export interface ApplyResult {
@@ -171,20 +195,20 @@ function applyPlan(plan: PlanItem[], opts: ApplyOptions, lockPath: string, oldLo
 
   const planned = new Set(plan.map((i) => i.key));
   const keep = new Set(opts.keep ?? []);
-  /** The local edits of a lock entry whose key keeps them (k309), else none: never with `force`,
-   *  never for a skip entry, a rules section or a partial entry – what a sync that stopped midway
-   *  left is no base to tell an edit from its own half-done work. */
+  /** Does a key keep its local edits now (k309)? Never with `force`. */
+  const keeps = (key: string): boolean => !opts.force && (opts.keepLocalEdits?.(key) ?? false);
+  /** The local edits of a lock entry whose key keeps them (k309), else none: never for a skip
+   *  entry, a rules section or a partial entry – what a sync that stopped midway left is no base
+   *  to tell an edit from its own half-done work. */
   const editsOf = (key: string, entry: LockEntry | undefined): LocalEdit[] =>
-    !opts.force && entry && !entry.skipped && !entry.block && !entry.partial && opts.keepLocalEdits?.(key)
-      ? localEdits(key, rootFor(key), entry)
-      : [];
+    keeps(key) && entry && !entry.skipped && !entry.block && !entry.partial ? localEdits(key, rootFor(key), entry) : [];
   // Entries no longer declared that hold local edits stay as they are (k309): removing them would
-  // lose the edits.
+  // lose the edits. Files only the disk has stay anyway (k310): the removal deletes the lock's.
   const heldGone = new Map<string, LocalEdit[]>();
   for (const key of Object.keys(oldLock)) {
     if (planned.has(key) || keep.has(key)) continue;
     const edits = editsOf(key, oldLock[key]);
-    if (edits.length > 0) heldGone.set(key, edits);
+    if (holds(edits)) heldGone.set(key, edits);
   }
   // Entries leaving the lock that hold files: a planned item may find one of their files at
   // its own path under a spelling equal ignoring case (k136: `Foo@a` -> `foo@a`).
@@ -203,8 +227,8 @@ function applyPlan(plan: PlanItem[], opts: ApplyOptions, lockPath: string, oldLo
     if (it.skipped) {
       // Held (k309): its edits stay, it is not removed.
       const edits = editsOf(it.key, oldLock[it.key]);
-      if (edits.length > 0) {
-        res.held.push({ key: it.key, paths: edits, sourceMoved: false, removal: "renders-empty" });
+      if (holds(edits)) {
+        res.held.push(heldItem(it.key, oldLock[it.key]!, edits, false, "renders-empty"));
         newLock[it.key] = oldLock[it.key]!;
         continue;
       }
@@ -227,10 +251,10 @@ function applyPlan(plan: PlanItem[], opts: ApplyOptions, lockPath: string, oldLo
     const removals = Object.keys(existing?.files ?? {}).filter((rel) => !it.output.has(rel));
 
     // Local edits of a kept target (k309) hold the whole item, before any other check: an edit the
-    // render makes anyway is none.
+    // render makes anyway is none, and a file only the disk has holds nothing (k310).
     const edits = editsOf(it.key, existing).filter((e) => !renderHas(root, e, it.output));
-    if (edits.length > 0) {
-      res.held.push({ key: it.key, paths: edits, sourceMoved: !sameAsLock(existing!.files, it.output) });
+    if (holds(edits)) {
+      res.held.push(heldItem(it.key, existing!, edits, !sameAsLock(existing!.files, it.output)));
       newLock[it.key] = oldLock[it.key]!; // left as it was
       res.unchanged.push(it.key);
       continue;
@@ -266,6 +290,8 @@ function applyPlan(plan: PlanItem[], opts: ApplyOptions, lockPath: string, oldLo
         conflict(rel, true, false);
       } else if ((at.kind === "file" || at.kind === "link") && !owned(rel)) {
         if (at.kind === "file" && isOutput && it.adoptIdentical && sameFileAs(root, rel, it.output.get(rel)!, it.executable?.has(rel) ?? false)) continue;
+        // A kept item takes a file equal to its render by bytes (k310); the bit is no edit there.
+        if (at.kind === "file" && isOutput && keeps(it.key) && readFileSync(safeJoin(root, rel)).equals(it.output.get(rel)!)) continue;
         conflict(rel, false, !isOutput);
       }
     }
@@ -282,7 +308,9 @@ function applyPlan(plan: PlanItem[], opts: ApplyOptions, lockPath: string, oldLo
     let wrote = false;
     let removedFile = false;
     let tookOver = false; // a file held under another spelling is the item's now (k136)
-    let adopted = false; // a file equal to the render taken into the lock without force (k286)
+    let adopted = false; // a file equal to the render taken into the lock without force (k286, k310)
+    /** A file of a kept item edited since the check (k310): the item stops there. */
+    let raced: LocalEdit | undefined;
     /** A path written or adopted: reported, and owned even if a later step throws. */
     const land = (rel: string, hash: string): void => {
       res.written.push({ key: it.key, path: rel });
@@ -305,10 +333,16 @@ function applyPlan(plan: PlanItem[], opts: ApplyOptions, lockPath: string, oldLo
           // Already correct; adopt into the lock (updates a stale hash silently).
           entryFiles[rel] = desired;
           if (locked === undefined) {
-            land(rel, desired); // adopted (force, or silently: adoptIdentical)
-            if (it.adoptIdentical) adopted = true;
+            land(rel, desired); // adopted (force, or silently: adoptIdentical, a kept item)
+            if (it.adoptIdentical || keeps(it.key)) adopted = true;
           }
           continue;
+        }
+        // Neither the lock's bytes nor the render's on a kept item: an edit made after the check
+        // (k310) – kept, and nothing more of the item written.
+        if (keeps(it.key) && diskHash !== desired && diskHash !== locked) {
+          raced = { path: rel, change: locked === undefined ? "added" : "modified" };
+          break;
         }
         atomicWrite(abs, buf, executable);
         if (locked !== undefined && diskHash !== desired && diskHash !== locked) {
@@ -323,6 +357,17 @@ function applyPlan(plan: PlanItem[], opts: ApplyOptions, lockPath: string, oldLo
       wrote = true;
       entryFiles[rel] = desired;
       land(rel, desired);
+    }
+
+    if (raced) {
+      // Held mid-item (k310): the lock owns what landed, marked partial, as after an error (spec
+      // §6.2); the rest of the entry as it was.
+      const l = landed.get(it.key);
+      if (l) newLock[it.key] = partialEntry(it, oldLock[it.key], l.files);
+      else if (oldLock[it.key]) newLock[it.key] = oldLock[it.key]!;
+      res.held.push({ key: it.key, paths: [raced], sourceMoved: existing === undefined || !sameAsLock(existing.files, it.output) });
+      res.unchanged.push(it.key);
+      continue;
     }
 
     // Files this item no longer contains but the lock still tracks – save one that is a file
@@ -360,7 +405,7 @@ function applyPlan(plan: PlanItem[], opts: ApplyOptions, lockPath: string, oldLo
     }
     const edits = heldGone.get(key);
     if (edits) {
-      res.held.push({ key, paths: edits, sourceMoved: false, removal: "undeclared" });
+      res.held.push(heldItem(key, oldLock[key]!, edits, false, "undeclared"));
       newLock[key] = oldLock[key]!; // its edits stay (k309)
       continue;
     }
@@ -394,15 +439,19 @@ function applyPlan(plan: PlanItem[], opts: ApplyOptions, lockPath: string, oldLo
  */
 function writeSalvageLock(lockPath: string, oldLock: Lock, landed: Landed): void {
   const lock: Lock = { ...oldLock };
-  for (const [key, { item, files }] of landed) {
-    const prev = oldLock[key]?.skipped ? undefined : oldLock[key];
-    lock[key] = withVia({ source: item.source, version: item.version, files: { ...prev?.files, ...files }, partial: true }, item);
-  }
+  for (const [key, { item, files }] of landed) lock[key] = partialEntry(item, oldLock[key], files);
   try {
     writeLock(lockPath, lock);
   } catch {
     // the lock cannot be written either: nothing left to save
   }
+}
+
+/** An item's entry after a run that stopped inside it: its old files (a skip entry has none), the
+ *  ones that landed over them, marked partial. */
+function partialEntry(item: PlanItem, prev: LockEntry | undefined, files: Record<string, string>): LockEntry {
+  const base = prev?.skipped ? undefined : prev;
+  return withVia({ source: item.source, version: item.version, files: { ...base?.files, ...files }, partial: true }, item);
 }
 
 /** Directories whose files running a skill leaves – an interpreter's cache, a package tree, a

@@ -610,7 +610,7 @@ out["patch"] = json.loads(skill_manage("patch", "sk-held", old_string="BODY", ne
 
   const sync = m.skilletor(["sync"]);
   assert.equal(sync.status, 0, sync.stderr);
-  assert.match(sync.stdout, /^ {2}held \(local edits\): hermes:skills\/sk-held — \S+\/skills\/sk-held\/SKILL\.md modified; the source changed too — not updated until you decide: skilletor diff sk-held shows the edits, /m);
+  assert.match(sync.stdout, /^ {2}held \(local edits\): hermes:skills\/sk-held — \S+\/skills\/sk-held\/SKILL\.md modified; the source changed too — not updated until you decide: skilletor diff sk-held shows the edits; if you choose to discard them: skilletor sync --force /m);
   const view = m.python("out.update(listing())", m.project, { VIEW: "sk-held" });
   assert.deepEqual([view.views["sk-held"].success, view.views["sk-held"].content], [true, edited]);
   const ledger = m.hermes(["curator", "ledger", "--skill", "sk-held"]);

@@ -47,12 +47,14 @@ between `<!-- skilletor:begin -->` and `<!-- skilletor:end -->` is managed; in a
 and the project's `.worktreeinclude` only the one between `# >>> skilletor >>>` and
 `# <<< skilletor <<<`.
 
-**`held (local edits)`**: an item edited in place on a target `keepLocalEdits` names is kept
-as it is — no update, no removal. Tell the user and let them decide (`skilletor diff <name>`
-shows the edits); do not revert, merge or discard them yourself. A conflict blocks the whole
-item, and `sync --force` discards held edits and can **delete** the user's own files: read
-[references/sync.md](references/sync.md) before forcing, and when a report shows a conflict,
-a held or partial item, an overlap or `git rm --cached` warning, or a due `check`.
+**`held (local edits)`**: on a target `keepLocalEdits` names, an item an owned file of which
+was modified or deleted in place is kept as it is — no update, no removal (a file only added
+holds nothing and stays). Tell the user and let them decide (`skilletor diff <name>` shows
+the edits); do not revert, merge or discard them yourself. A conflict blocks the whole item;
+`sync --force` overwrites held items' edited files (files the render lacks stay), overwrites
+conflicts and can **delete** the user's own files: read [references/sync.md](references/sync.md)
+before forcing, and when a report shows a conflict, a held or partial item, an overlap or
+`git rm --cached` warning, or a due `check`.
 
 ## Commands
 
@@ -65,8 +67,8 @@ skilletor install <item>... [--project]   # name@source (type:name@source if amb
 skilletor install 'rule:*@shared' 'skill:perl-*@shared'   # wildcard/pattern: type prefix required, quote it
 skilletor uninstall <item>... [--project] # [type:]name@source (no type: every list); wildcards, bundle: as written
 skilletor sync | check | status           # --scope user|project|all, --json, --project-dir <dir>
-skilletor sync --force                    # overwrite conflicts with the render, discard held items' edits
-skilletor diff [type:]<name> [--scope …]  # held item: render (a/) against disk (b/); not held: no output
+skilletor sync --force                    # overwrite conflicts with the render, and held items' edited or deleted files
+skilletor diff [type:]<name> [--scope …]  # item with local edits: render (a/) against disk (b/); none: no output
 skilletor trust <source>                  # confirm a project-declared source (shows the backend it trusts)
 ```
 
@@ -76,25 +78,21 @@ does not declare → exit 1, config untouched even with `--force`. `check` write
 exit 1 = a sync is due. Usage error (an option the command does not take, `--json=1`, no or
 empty `--scope`/`--project-dir`/`--path`, an extra argument) → exit 2, nothing runs. A config
 that fails to load → exit 2 for every command, on stderr (`--json`: JSON, `error` field).
+A checkout missing its items: [references/sync.md](references/sync.md) § A move into another checkout.
 
 ## Sources
 
-Layouts: `skills/<name>/`, `agents/<name>.md`, `rules/<name>.md`; Claude plugin repos
-(`skilletor add obra/superpowers`) and a repo's own `.claude/` items (`add Getty/karr`).
-Skills elsewhere: `add <spec> --path <dir>` (repeatable). A GitHub/GitLab/Codeberg/Hugging
-Face tree link adds the repo pinned to `<ref>`. `add` never replaces a source: pin one
-already configured by setting `ref` in its entry by hand. Default name, every link form,
-exit-1 cases, entry fields: [references/sources.md](references/sources.md).
+Layouts: `skills/<name>/`, `agents/<name>.md`, `rules/<name>.md`, Claude plugin repos
+(`add obra/superpowers`), a repo's own `.claude/` items (`add Getty/karr`); skills elsewhere:
+`add <spec> --path <dir>` (repeatable). A tree link adds the repo pinned to `<ref>`. `add`
+never replaces a source: pin one already configured by setting `ref` in its entry by hand.
+Default name, every link form, exit-1 cases, entry fields, trust: [references/sources.md](references/sources.md).
 
 ## Config
 
 The declaring file sets the scope: `~/.claude/skilletor.json` (user, installs under `~`),
 `<project>/.claude/skilletor.json` (project, committed), `<project>/.claude/skilletor.local.json`
 (machine-local, not committed; installs like project).
-
-A committed project `skilletor.json` with Claude as target may add the plugin requirement to
-`.claude/settings.json` at sync (commit it); a worktree move triggers a sync attempt, ambiguous
-project targets leave that scope untouched. Details: [references/sync.md](references/sync.md).
 
 ```json
 {
@@ -111,25 +109,24 @@ project targets leave that scope untouched. Details: [references/sync.md](refere
 - Only `skill`, `agent`, `rule` are installable — never hooks, settings or MCP configs.
 - `{ "skill": "name@source", "into": "plugin" }` ships a skill in this plugin repo:
   [references/sync.md](references/sync.md).
-- `ref` (git) is a plain branch, tag or commit name — omit it, never `""`, for the remote's
-  HEAD; `url` is `https://` only. `ref` and `path` merge project < user < local, replaced whole.
-- `gitignore` (default true: commit `skilletor.json` and each `.gitignore` the report names)
-  and `checkInterval` (user file only): [references/sync.md](references/sync.md).
+- `ref` (git): a branch, tag or commit — omit it, never `""`, for HEAD; `url`: `https://` only.
+- `gitignore` (default true: commit `skilletor.json` and each `.gitignore` the report names),
+  `checkInterval` (user file only), `claudeSettings` (a project sync with Claude a target adds
+  the plugin to the committed `.claude/settings.json`: commit it): [references/sync.md](references/sync.md).
 - `keepLocalEdits` (any file; project: local > project > user): a list of `claude`, `codex`,
   `hermes`, or `true`/`false`; default `["hermes"]` (Hermes' agent patches its own skills).
 - `targets` (any of `claude`, `codex`, `hermes`): user file = machine allowlist and user-scope
   set; a project's come from local `targets` > committed `targets` > local harness evidence,
-  inside that allowlist. Detection, evidence, fresh checkouts:
-  [references/codex.md](references/codex.md) § Which harnesses.
+  inside that allowlist; several and none chosen leave that project scope untouched. Detection,
+  evidence, fresh checkouts: [references/codex.md](references/codex.md) § Which harnesses.
 
 ### Wildcards and name patterns — `*@source`, `perl-*@source`
 
 `"rules": ["*@shared"]` (or `"rule:*@shared"`) declares every rule the source offers; `*`
 matches anywhere in the name (`"skills": ["perl-*@shared"]`, `"rule:*-style@shared"`),
-re-expanded on every sync. A pattern matching nothing warns; a bare `*` stays silent.
-
-An item installed by a wildcard or bundle can't be uninstalled by name: uninstall
-`type:*@source` / `bundle:name@source`, or gate the item via vars (empty render → skipped).
+re-expanded on every sync. A pattern matching nothing warns; a bare `*` stays silent. An item
+installed by a wildcard or bundle can't be uninstalled by name: uninstall `type:*@source` /
+`bundle:name@source`, or gate the item via vars (empty render → skipped).
 
 ## Bundles — `install.bundles`
 
@@ -142,18 +139,15 @@ sources, errors: [references/bundles.md](references/bundles.md) — read before 
 ## Templates
 
 A source file ending in `.njk` is rendered with Nunjucks (installed with `.njk` stripped);
-every other file is copied byte for byte. A `.njk` main file that renders empty (after its
-frontmatter) switches the item off in that scope and target, installed copy removed. A `{% if %}`
-in frontmatter opens with `{%-`, or its blank line silently truncates a `skills:` list. Read
-[references/templates.md](references/templates.md) before writing or debugging a template
-(context variables, undefined `vars.*`, `f` beside `f.njk`, the on/off pattern).
+every other file is copied byte for byte. A `.njk` main file rendering empty switches the item
+off in that scope and target. A `{% if %}` in frontmatter opens with `{%-`, or its blank line
+silently truncates a `skills:` list. Read [references/templates.md](references/templates.md)
+before writing or debugging a template (context variables, undefined `vars.*`, `f` beside
+`f.njk`, the on/off pattern).
 
 ## Trust
 
 `skilletor add` (or your own user config or `skilletor.local.json`) trusts a source. A
-backend from a cloned repo's committed `skilletor.json` — a source only it declares, or a
-`local`/`git`/`url` it adds to one of yours that ends up used — is neither fetched nor
-rendered until `skilletor trust <name>`, which trusts exactly the backend in use; a changed
-address or a switch of that backend (a `local` dir appearing or vanishing) lapses it. A
-project never changes what your user-scope items are built from. Trust means code
-execution, the same level as installing a plugin.
+backend only a cloned repo's committed `skilletor.json` brings is neither fetched nor rendered
+until `skilletor trust <name>`. Trust means code execution, the same level as installing a
+plugin. What exactly is trusted, and what lapses it: [references/sources.md](references/sources.md) § Trust.
