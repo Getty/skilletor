@@ -484,9 +484,11 @@ const DESKTOP_FILES = new Set([".ds_store", "thumbs.db", "desktop.ini"]);
  * differ, or that is no file any more (a link, a directory, a link or file above it inside the
  * item's own path – then that path); a file gone; and, in the item's own directory (a skill's),
  * every file or link the entry does not hold, transient directories and a file manager's own files
- * aside. The executable bit is no edit: the lock hashes bytes only. Reads, never writes.
+ * aside. The executable bit is no edit: the lock hashes bytes only. Reads, never writes. `root` in
+ * any spelling, as `apply` takes it (k312: `C:\…\home/hermes-a`, a trailing separator).
  */
 export function localEdits(key: string, root: string, entry: LockEntry): LocalEdit[] {
+  root = resolvePath(root);
   const own = ownPath(key);
   const found = new Map<string, LocalEdit["change"]>();
   for (const [rel, hash] of Object.entries(entry.files)) {
@@ -518,6 +520,7 @@ export function localEdits(key: string, root: string, entry: LockEntry): LocalEd
 
 /** The local edits a sync holds an item for (k309): those the render does not make anyway. */
 export function heldEdits(key: string, root: string, entry: LockEntry, output: Map<string, Buffer>): LocalEdit[] {
+  root = resolvePath(root);
   return localEdits(key, root, entry).filter((e) => !renderHas(root, e, output));
 }
 
@@ -529,6 +532,7 @@ export function heldEdits(key: string, root: string, entry: LockEntry, output: M
  * k310); a skip entry, a rules section and a detached copy never.
  */
 export function wouldHold(key: string, root: string, entry: LockEntry, output: Map<string, Buffer> | undefined): LocalEdit[] {
+  root = resolvePath(root);
   if (entry.skipped || entry.block || entry.detached) return [];
   if (entry.partial) {
     const raced: LocalEdit[] = [];
@@ -555,6 +559,7 @@ export interface RenderDiskPair {
 /** Every path of an item where the render and the disk differ, sorted: the render's paths, the
  *  lock's and the local edits' (files the lock does not know in a skill's directory). Reads only. */
 export function renderVsDisk(key: string, root: string, entry: LockEntry, output: Map<string, Buffer>): RenderDiskPair[] {
+  root = resolvePath(root);
   const paths = new Set([...output.keys(), ...Object.keys(entry.files), ...localEdits(key, root, entry).map((e) => e.path)]);
   const out: RenderDiskPair[] = [];
   for (const path of [...paths].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {

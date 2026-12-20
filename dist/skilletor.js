@@ -11073,6 +11073,7 @@ function partialEntry(item, prev, files) {
 var TRANSIENT_DIRS = new Set([".venv", "venv", "env", ".env", "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".git"]);
 var DESKTOP_FILES = new Set([".ds_store", "thumbs.db", "desktop.ini"]);
 function localEdits(key, root, entry) {
+  root = resolvePath5(root);
   const own = ownPath(key);
   const found = new Map;
   for (const [rel, hash] of Object.entries(entry.files)) {
@@ -11107,9 +11108,11 @@ function localEdits(key, root, entry) {
   return [...found].map(([path, change]) => ({ path, change })).sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 }
 function heldEdits(key, root, entry, output) {
+  root = resolvePath5(root);
   return localEdits(key, root, entry).filter((e) => !renderHas(root, e, output));
 }
 function wouldHold(key, root, entry, output) {
+  root = resolvePath5(root);
   if (entry.skipped || entry.block || entry.detached)
     return [];
   if (entry.partial) {
@@ -11128,6 +11131,7 @@ function wouldHold(key, root, entry, output) {
   return holds(edits) ? edits : [];
 }
 function renderVsDisk(key, root, entry, output) {
+  root = resolvePath5(root);
   const paths = new Set([...output.keys(), ...Object.keys(entry.files), ...localEdits(key, root, entry).map((e) => e.path)]);
   const out = [];
   for (const path of [...paths].sort((a, b) => a < b ? -1 : a > b ? 1 : 0)) {

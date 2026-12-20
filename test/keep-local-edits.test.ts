@@ -7,9 +7,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join, resolve as resolvePath } from "node:path";
+import { basename, join, resolve as resolvePath } from "node:path";
 import { makeTmpDir } from "./helpers/tmp.ts";
-import { apply, type ApplyOptions, type PlanItem } from "../src/apply.ts";
+import { apply, heldEdits, localEdits, renderVsDisk, wouldHold, type ApplyOptions, type PlanItem } from "../src/apply.ts";
 import { ConfigError, loadConfig, type ItemType } from "../src/config.ts";
 import { hashBuffer } from "../src/fsutil.ts";
 import { readLock, serializeLock } from "../src/lock.ts";
@@ -1121,6 +1121,89 @@ test("unchanged without keepLocalEdits and the new commands: report text, lock b
     } }, null, 2) + "\n");
     assert.deepEqual(Object.keys(status(m.ctx).scopes[0]!).sort(), ["bundles", "declared", "orphans", "scope", "sourceVersions", "targets", "trustRequests", "wildcards"]);
     assert.equal(existsSync(join(m.ctx.stateRoot, "held.json")), false);
+  } finally {
+    m.cleanup();
+  }
+});
+
+// ---- a root not in resolved spelling (k312) ----------------------------------------------------
+
+// The Windows CI run of 114-hermes-upgrade (k312): the recorded Hermes home came back as
+// `C:\…\home/hermes-a`, mixed separators, and `status` died with "path escapes target" – the
+// read-only edit checks took the root as given, where `apply` resolves it first. A trailing
+// separator or a `.` segment is the same flaw on POSIX: a root that `resolve` respells. Asserts that
+// each of them answers for such a root exactly what it answers for the resolved one, and that the
+// answer is not empty – an edit, an added file, a render the disk differs from.
+test("localEdits, heldEdits, wouldHold, renderVsDisk: a root in another spelling answers as the resolved one (k312)", () => {
+  const t = installed();
+  try {
+    writeFileSync(join(t.dir, "skills/foo/SKILL.md"), "mine\n");
+    writeFileSync(join(t.dir, "skills/foo/notes.md"), "learned\n");
+    const entry = readLock(t.lockFile)["hermes:skills/foo"]!;
+    const output = item("hermes", "skill", "foo", V2).output;
+    const key = "hermes:skills/foo";
+    const answers = (root: string) => ({
+      localEdits: localEdits(key, root, entry),
+      heldEdits: heldEdits(key, root, entry, output),
+      wouldHold: wouldHold(key, root, entry, output),
+      renderVsDisk: renderVsDisk(key, root, entry, output).map((d) => [d.path, d.render?.toString(), d.disk?.toString()]),
+    });
+    const want = answers(t.dir);
+    assert.deepEqual(want.localEdits, [{ path: "skills/foo/SKILL.md", change: "modified" }, { path: "skills/foo/notes.md", change: "added" }]);
+    assert.deepEqual(want.wouldHold, want.localEdits);
+    assert.deepEqual(want.renderVsDisk, [["skills/foo/SKILL.md", "two\n", "mine\n"], ["skills/foo/notes.md", undefined, "learned\n"]]);
+    for (const root of [`${t.dir}/`, `${t.dir}/./`, `${t.dir}/../${basename(t.dir)}`]) assert.deepEqual(answers(root), want, root);
+  } finally {
+    t.tmp.cleanup();
+  }
+});
+
+// The CLI's end of it (114-hermes-upgrade on Windows, k312): a run without $HERMES_HOME takes the
+// Hermes home from the state's record, as written. Recorded in another spelling, status, diff and
+// discard answer as for the resolved one – the held copy named with its paths, its diff, its
+// discard – and status still names the entries an orphan once Hermes is no target.
+test("status, diff, discard: a recorded Hermes home in another spelling is the same home (k312)", async () => {
+  const m = machine(["hermes"]);
+  try {
+    await sync(m.ctx);
+    writeFileSync(m.hermesFile("foo/SKILL.md"), ENGINE_SKILL("line 1\nmine\nline 3\n"));
+    new State(m.ctx.stateRoot).putHermesHome(`${m.hermesHome}/`);
+    const ctx: HookContext = { ...m.ctx, hermesHome: undefined }; // no $HERMES_HOME either (test/setup.ts)
+    const held = [{ key: "hermes:skills/foo", paths: [{ path: ".hermes/skills/foo/SKILL.md", change: "modified" }] }];
+    assert.deepEqual(status(ctx).scopes[0]!.held, held);
+    const d = await diffItems(ctx, { name: "foo" });
+    assert.deepEqual([d.items.map((i) => i.key), d.warnings], [["hermes:skills/foo"], []]);
+    assert.match(d.items[0]!.diff, /^-line 2\n\+mine$/m);
+    assert.deepEqual(await discardItems(ctx, { name: "foo" }), { copies: [{ key: "hermes:skills/foo", scope: "user", outcome: "discarded" }], warnings: [] });
+    assert.equal(readFileSync(m.hermesFile("foo/SKILL.md"), "utf8"), ENGINE_SKILL("line 1\nline 2\nline 3\n"));
+
+    // Hermes no target any more (114): its entries are orphans under the recorded home.
+    writeFileSync(m.hermesFile("foo/SKILL.md"), "mine\n");
+    writeFileSync(join(m.home, ".claude", "skilletor.json"), JSON.stringify({
+      targets: ["claude"], sources: { mine: { local: resolvePath(m.src) } }, install: { skills: ["foo@mine", "bar@mine"] },
+    }));
+    const st = status(ctx).scopes[0]!;
+    assert.deepEqual(st.orphans, ["hermes:skills/bar", "hermes:skills/foo"]);
+    assert.deepEqual(st.held, [{ key: "hermes:skills/foo", paths: [{ path: ".hermes/skills/foo/SKILL.md", change: "modified" }] }]);
+  } finally {
+    m.cleanup();
+  }
+});
+
+// The move from a recorded Hermes home in another spelling (k312): the old home's edited copy is
+// checked there, not refused as a path outside it; it stays, the rest moves.
+test("another Hermes home: a recorded old home in another spelling keeps its edited copy (k312)", async () => {
+  const m = machine();
+  try {
+    await sync(m.ctx);
+    writeFileSync(m.hermesFile("foo/SKILL.md"), "mine\n");
+    new State(m.ctx.stateRoot).putHermesHome(`${m.hermesHome}/`);
+    const b = join(m.tmp.dir, "home-b");
+    mkdirSync(b);
+    const r = await sync({ ...m.ctx, hermesHome: b });
+    assert.equal(readFileSync(m.hermesFile("foo/SKILL.md"), "utf8"), "mine\n");
+    assert.equal(existsSync(m.hermesFile("bar")), false);
+    assert.match(r.scopes[0]!.warnings.join("\n"), /: 1 item\(s\) removed from the old home, 1 item\(s\) with local edits left there as they are \(hermes:skills\/foo\)/);
   } finally {
     m.cleanup();
   }
