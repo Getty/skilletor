@@ -1,6 +1,6 @@
 ---
 name: skilletor
-description: "skilletor CLI — installs skills, agents and rules from remote sources for Claude Code, Codex and Hermes Agent. Use when adding a source, installing/uninstalling a skill/agent/rule or a name pattern (`*@source`, `perl-*@source`), writing or installing a bundle (`bundles/<name>.yaml`, `bundle:name@source`, `install.bundles`), switching an item on/off per project via vars, editing a skilletor.json or its `targets`, shipping a rendered skill inside a plugin repo (`\"into\": \"plugin\"`), running sync/check/status/diff, a `held (local edits)` report (a skill edited in place, e.g. by Hermes), a skilletor hook printing a `getty-bun: ` or `agent-bun-runtime: ` line, failing or hanging on its first start (Bun runtime, `~/.getty`), a worktree or other checkout missing its installed skills, agents or rules (agent spawn denied for unknown skills), asking 'where does this skill come from' or 'why did this file change', or before editing a file skilletor manages (also skilletor-rules.md, the skilletor block in AGENTS.md)."
+description: "skilletor CLI — installs skills, agents and rules from remote sources for Claude Code, Codex and Hermes Agent. Use when adding a source, installing/uninstalling a skill/agent/rule or a name pattern (`*@source`, `perl-*@source`), writing or installing a bundle (`bundles/<name>.yaml`, `bundle:name@source`, `install.bundles`), switching an item on/off per project via vars, editing a skilletor.json or its `targets`, shipping a rendered skill inside a plugin repo (`\"into\": \"plugin\"`), running sync/check/status/diff/discard/detach, a `held (local edits)` report (a skill Hermes edited in place), a hook printing a `getty-bun: ` or `agent-bun-runtime: ` line, failing or hanging on its first start (Bun runtime, `~/.getty`), a worktree or other checkout missing its installed skills, agents or rules (agent spawn denied for unknown skills), asking 'where does this skill come from' or 'why did this file change', or before editing a file skilletor manages (also skilletor-rules.md, the skilletor block in AGENTS.md)."
 ---
 
 # skilletor — remote skills, agents and rules for Claude Code, Codex and Hermes Agent
@@ -10,8 +10,7 @@ description: "skilletor CLI — installs skills, agents and rules from remote so
 - **Claude Code:** the plugin's `bin/` is on the Bash tool's `PATH`; `install.sh`'s
   `skilletor` also works.
 - **Codex:** no `PATH` entry: `skilletor` on `PATH`, else `<plugin root>/bin/skilletor`, two
-  directories above this SKILL.md
-  (`…/skilletor/<version>/skills/skilletor/SKILL.md` → `…/skilletor/<version>/bin/skilletor`);
+  directories above this SKILL.md (`…/<version>/skills/skilletor/SKILL.md` → `…/<version>/bin/skilletor`);
   `<version>` from that listed path, never from memory. Codex runs skilletor's hooks only once
   trusted in `/hooks`, again after an update changes them; until then `sync` by hand.
 - **Runtime:** Bun, pinned in the plugin's getty-bun starters (`bootstrap/getty-bun.*`),
@@ -48,13 +47,14 @@ and the project's `.worktreeinclude` only the one between `# >>> skilletor >>>` 
 `# <<< skilletor <<<`.
 
 **`held (local edits)`**: on a target `keepLocalEdits` names, an item an owned file of which
-was modified or deleted in place is kept as it is — no update, no removal (a file only added
-holds nothing and stays). Tell the user and let them decide (`skilletor diff <name>` shows
-the edits); do not revert, merge or discard them yourself. A conflict blocks the whole item;
-`sync --force` overwrites held items' edited files (files the render lacks stay), overwrites
-conflicts and can **delete** the user's own files: read [references/sync.md](references/sync.md)
-before forcing, and when a report shows a conflict, a held or partial item, an overlap or
-`git rm --cached` warning, or a due `check`.
+was modified or deleted in place is kept as it is — no update, no removal (an added file holds
+nothing). Tell the user and run `discard`/`detach` only on their choice; never revert or merge
+the edits yourself. `skilletor diff <name>` shows them, `skilletor discard <name>` puts the
+source's version over them, `skilletor detach <name>` makes the copy theirs without updates,
+doing nothing keeps it held. A conflict blocks the item; `sync --force` overwrites conflicts
+and held (not detached) items' edited files and can **delete** the user's own files: read
+[references/sync.md](references/sync.md) before forcing, and when a report shows a conflict, a
+held, detached or partial item, an overlap or `git rm --cached` warning, or a due `check`.
 
 ## Commands
 
@@ -69,6 +69,8 @@ skilletor uninstall <item>... [--project] # [type:]name@source (no type: every l
 skilletor sync | check | status           # --scope user|project|all, --json, --project-dir <dir>
 skilletor sync --force                    # overwrite conflicts with the render, and held items' edited or deleted files
 skilletor diff [type:]<name> [--scope …]  # item with local edits: render (a/) against disk (b/); none: no output
+skilletor discard [type:]<name> [--scope …] [--target claude|codex|hermes]  # held/detached copies: render over them
+skilletor detach [type:]<name> [--scope …] [--target …]   # installed copies become the user's: files stay, no updates
 skilletor trust <source>                  # confirm a project-declared source (shows the backend it trusts)
 ```
 
@@ -76,17 +78,16 @@ skilletor trust <source>                  # confirm a project-declared source (s
 error there → exit 2, the edit stays saved. `uninstall`/`source remove` of something config
 does not declare → exit 1, config untouched even with `--force`. `check` writes nothing;
 exit 1 = a sync is due. Usage error (an option the command does not take, `--json=1`, no or
-empty `--scope`/`--project-dir`/`--path`, an extra argument) → exit 2, nothing runs. A config
-that fails to load → exit 2 for every command, on stderr (`--json`: JSON, `error` field).
-A checkout missing its items: [references/sync.md](references/sync.md) § A move into another checkout.
+empty `--scope`/`--target`/`--project-dir`/`--path`, an extra argument) → exit 2, nothing runs.
+A config that fails to load → exit 2 for every command, on stderr (`--json`: JSON, `error`
+field). A checkout missing its items: [references/sync.md](references/sync.md) § A move into another checkout.
 
 ## Sources
 
 Layouts: `skills/<name>/`, `agents/<name>.md`, `rules/<name>.md`, Claude plugin repos
 (`add obra/superpowers`), a repo's own `.claude/` items (`add Getty/karr`); skills elsewhere:
-`add <spec> --path <dir>` (repeatable). A tree link adds the repo pinned to `<ref>`. `add`
-never replaces a source: pin one already configured by setting `ref` in its entry by hand.
-Default name, every link form, exit-1 cases, entry fields, trust: [references/sources.md](references/sources.md).
+`add <spec> --path <dir>` (repeatable). `add` never replaces a source: pin one by setting `ref`
+in its entry by hand. Link forms, default name, exit 1, fields, trust: [references/sources.md](references/sources.md).
 
 ## Config
 
@@ -141,9 +142,8 @@ sources, errors: [references/bundles.md](references/bundles.md) — read before 
 A source file ending in `.njk` is rendered with Nunjucks (installed with `.njk` stripped);
 every other file is copied byte for byte. A `.njk` main file rendering empty switches the item
 off in that scope and target. A `{% if %}` in frontmatter opens with `{%-`, or its blank line
-silently truncates a `skills:` list. Read [references/templates.md](references/templates.md)
-before writing or debugging a template (context variables, undefined `vars.*`, `f` beside
-`f.njk`, the on/off pattern).
+silently truncates a `skills:` list. Before writing or debugging a template read
+[references/templates.md](references/templates.md) (context, undefined `vars.*`, `f` beside `f.njk`).
 
 ## Trust
 

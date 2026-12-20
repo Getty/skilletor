@@ -577,7 +577,7 @@ test("a real turn: `hermes chat -q` syncs at the session's start and the model r
 // agent and curator do – while the skill's source moves on. Asserts: the plugin's first turn tells
 // the model about the hold once, naming the Hermes ledger command (which this Hermes has); a CLI
 // sync keeps the edit and the lock entry and says why; Hermes still serves the edited skill;
-// `skilletor diff` shows the render against it; `sync --force` then puts the render back.
+// `skilletor diff` shows the render against it; `skilletor discard` (k311) then puts the render back.
 test("a skill Hermes edits in place is held: the sync keeps the edit, Hermes still serves it, diff shows it", { skip }, () => {
   const m = machine();
   m.installPlugin("link");
@@ -603,14 +603,15 @@ out["patch"] = json.loads(skill_manage("patch", "sk-held", old_string="BODY", ne
   assert.match(out.s[1][0].context, new RegExp(
     "^- held \\(local edits\\) in user scope: skill sk-held@mine \\(hermes\\) — \\S+/skills/sk-held/SKILL\\.md modified; " +
     "the source changed too, so it gets no update\\. Show the edits: skilletor diff sk-held\\. " +
-    "Who made them and when: hermes curator ledger --skill sk-held\\n- skilletor keeps held items as they are", "m"));
+    "Who made them and when: hermes curator ledger --skill sk-held\\. If the user chooses: skilletor discard sk-held --target hermes --scope user " +
+    "[^\\n]*\\n- skilletor keeps held items as they are", "m"));
   assert.deepEqual(out.again, [[], []], "announced once");
   assert.equal(readFileSync(at, "utf8"), edited);
   assert.equal(lock(), locked, "the lock entry stays as it was");
 
   const sync = m.skilletor(["sync"]);
   assert.equal(sync.status, 0, sync.stderr);
-  assert.match(sync.stdout, /^ {2}held \(local edits\): hermes:skills\/sk-held — \S+\/skills\/sk-held\/SKILL\.md modified; the source changed too — not updated until you decide: skilletor diff sk-held shows the edits; if you choose to discard them: skilletor sync --force /m);
+  assert.match(sync.stdout, /^ {2}held \(local edits\): hermes:skills\/sk-held — \S+\/skills\/sk-held\/SKILL\.md modified; the source changed too — not updated until you decide: skilletor diff sk-held shows the edits; to discard them: skilletor discard sk-held --target hermes --scope user; to keep them as your own copy, without updates: skilletor detach sk-held --target hermes --scope user$/m);
   const view = m.python("out.update(listing())", m.project, { VIEW: "sk-held" });
   assert.deepEqual([view.views["sk-held"].success, view.views["sk-held"].content], [true, edited]);
   const ledger = m.hermes(["curator", "ledger", "--skill", "sk-held"]);
@@ -620,6 +621,45 @@ out["patch"] = json.loads(skill_manage("patch", "sk-held", old_string="BODY", ne
   assert.equal(diff.status, 0, diff.stderr);
   assert.match(diff.stdout, /^--- a\/SKILL\.md\n\+\+\+ b\/SKILL\.md\n@@ [^\n]+ @@\n(?: [^\n]*\n)*-NEW\n\+BODY, as Hermes learned it\n/m);
 
-  assert.equal(m.skilletor(["sync", "--force"]).status, 0);
+  const discard = m.skilletor(["discard", "sk-held"]);
+  assert.deepEqual([discard.status, discard.stderr], [0, ""]);
+  assert.match(discard.stdout, /^hermes:skills\/sk-held \(user scope\): local edits discarded, the render written over them /);
   assert.equal(readFileSync(at, "utf8"), SKILL("sk-held", "NEW"));
+});
+
+// k311: the user keeps what Hermes made of a skill as its own – `skilletor detach`. Asserts: the
+// skill's files stay, the lock entry owns none of them and says detached; with the source moved, a
+// CLI sync and a plugin session start write nothing and say nothing of it (no report line, no
+// turn context); Hermes serves its own version; status names it detached.
+test("a skill Hermes edited, detached: syncs pass it by silently and Hermes serves its own version", { skip }, () => {
+  const m = machine();
+  m.installPlugin("link");
+  m.skill("sk-own");
+  m.declare(["sk-own"]);
+  assert.equal(m.skilletor(["sync"]).status, 0);
+  const at = join(m.hermesHome, "skills", "sk-own", "SKILL.md");
+  const patched = m.python(`
+from tools.skill_manager_tool import skill_manage
+out["patch"] = json.loads(skill_manage("patch", "sk-own", old_string="BODY", new_string="BODY, Hermes' own"))
+`);
+  assert.equal(patched.patch.success, true, JSON.stringify(patched.patch));
+  const edited = SKILL("sk-own", "BODY, Hermes' own");
+  assert.equal(readFileSync(at, "utf8"), edited);
+
+  const detach = m.skilletor(["detach", "sk-own"]);
+  assert.deepEqual([detach.status, detach.stdout, detach.stderr], [0,
+    "hermes:skills/sk-own (user scope): detached — your own copy now, without updates; skilletor discard sk-own --target hermes --scope user takes it back\n", ""]);
+  const entry = JSON.parse(readFileSync(join(m.home, ".claude", "skilletor.lock.json"), "utf8"))["hermes:skills/sk-own"];
+  assert.deepEqual([entry.files, entry.detached], [{}, true]);
+
+  m.skill("sk-own", "NEW");
+  const sync = m.skilletor(["sync"]);
+  assert.equal(sync.status, 0, sync.stderr);
+  assert.doesNotMatch(sync.stdout + sync.stderr, /sk-own/);
+  const out = m.python(`out["s"] = [session_start("s1"), turn("s1")]`);
+  assert.deepEqual(out.s, [[], []], "the plugin says nothing of it");
+  assert.equal(readFileSync(at, "utf8"), edited);
+  const view = m.python("out.update(listing())", m.project, { VIEW: "sk-own" });
+  assert.deepEqual([view.views["sk-own"].success, view.views["sk-own"].content], [true, edited]);
+  assert.match(m.skilletor(["status"]).stdout, /^ {2}- hermes:skills\/sk-own @mine \(detached: your own copy, without updates\)$/m);
 });

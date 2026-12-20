@@ -8,11 +8,24 @@ Revision history for skilletor and Skilletor, its Perl distribution
     unowned file equal to the render is adopted, and an edit that lands
     while a sync writes holds the item there. sync, status and the hooks
     report held items (the hooks once, and again when the source moves; they
-    leave the choice to the user); check does not count them. sync --force
-    overwrites the edited files and restores deleted ones, reinstalling an
-    item that is gone (say, one Hermes' curator archived); files the render
-    lacks stay. New command skilletor diff [type:]name shows a held item's
-    render against its files.
+    leave the choice to the user); check does not count them. skilletor
+    diff [type:]name shows every item with local edits against its render,
+    and a copy a sync left half-written. .DS_Store, Thumbs.db and
+    desktop.ini are never local edits.
+  - New command skilletor discard [type:]name (--scope, --project-dir,
+    --target claude|codex|hermes) puts the source's version over each copy
+    held for local edits (edited, missing, no longer declared, rendering
+    empty, interrupted mid-write) and over each detached copy, restoring
+    deleted files and reinstalling an item that is gone; files the render
+    lacks stay and are named. sync --force overwrites edited files too.
+  - New command skilletor detach [type:]name (same options) makes each
+    installed copy the user's own: the files stay, the config is untouched,
+    and sync (even --force), the hooks and check pass it by. status shows
+    it as detached; the mark goes when the item leaves the config, and
+    skilletor discard takes it back.
+  - The sync report, status and hook context name skilletor discard and
+    skilletor detach and leave the choice to the user. status says missing
+    for a held skill whose files are all gone.
 
 0.11.4    2026-12-19 06:12:13Z
   - On Windows, a git source that runs into its time limit ends the real git

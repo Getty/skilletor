@@ -1,0 +1,5 @@
+user scope (hermes):
+  ✓ hermes:skills/arch @shared
+  ✓ hermes:skills/greet @shared (local edits, not held: .hermes/skills/greet/notes.md added)
+  - hermes:skills/tidy @shared (detached: your own copy, without updates)
+project scope (hermes):

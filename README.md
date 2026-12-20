@@ -121,6 +121,8 @@ skilletor status          # per scope: what is declared, ✓ what is installed
 skilletor check           # is a sync due? exit 1 when it is; writes nothing
 skilletor sync            # bring everything in line now
 skilletor diff <name>     # the local edits of an item a sync holds
+skilletor discard <name>  # drop them: the source's version over the held copy
+skilletor detach <name>   # keep them: the copy becomes yours, without updates
 ```
 
 More sources, many items at once, a project everyone on it shares, a project someone else set
@@ -167,9 +169,10 @@ skilletor source remove getty
   with the render ([Git & your own skills](docs/usage.md#git--your-own-skills)).
 - **`held (local edits)`.** A file of an installed item was changed or deleted in place on a
   target that keeps local edits — Hermes by default, whose agent improves its skills — so the
-  sync leaves it as it is, without updates. `skilletor diff <name>` shows the edits; if you
-  choose to discard them, `skilletor sync --force` puts the render back (files the render lacks stay)
-  ([Edited in place](docs/usage.md#edited-in-place-held-not-overwritten)).
+  sync leaves it as it is, without updates. `skilletor diff <name>` shows the edits; then you
+  decide: `skilletor discard <name>` puts the source's version over them (files the render lacks
+  stay), `skilletor detach <name>` makes the copy your own, without updates; doing nothing keeps
+  it held ([Edited in place](docs/usage.md#edited-in-place-held-not-overwritten)).
 - **`timed out acquiring sync lock`.** Another skilletor run holds the lock; run the command
   again ([CLI reference](docs/reference.md)).
 

@@ -1,0 +1,43 @@
+{
+  "scopes": [
+    {
+      "bundles": [],
+      "declared": [
+        {
+          "detached": true,
+          "installed": false,
+          "key": "hermes:skills/tidy",
+          "source": "shared"
+        },
+        {
+          "installed": true,
+          "key": "hermes:skills/arch",
+          "source": "shared"
+        },
+        {
+          "installed": true,
+          "key": "hermes:skills/greet",
+          "source": "shared"
+        }
+      ],
+      "extraFiles": [
+        {
+          "key": "hermes:skills/greet",
+          "paths": [
+            ".hermes/skills/greet/notes.md"
+          ]
+        }
+      ],
+      "orphans": [],
+      "scope": "user",
+      "sourceVersions": {
+        "shared": "git:a7c5cf8"
+      },
+      "targets": [
+        "hermes"
+      ],
+      "trustRequests": [],
+      "wildcards": []
+    }
+  ]
+}

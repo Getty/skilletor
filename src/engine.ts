@@ -33,7 +33,7 @@ import { sweepUrlCache, urlCacheName, UrlSource } from "./sources/url.ts";
 import type { Source, SourceLocation } from "./sources/types.ts";
 import { scan, type Catalog, type CatalogItem } from "./catalog.ts";
 import { build, executables, rendersEmpty, type RenderContext } from "./render.ts";
-import { apply, heldEdits, holds, isValidItemName, localEdits, renderVsDisk, type LocalEdit, type PlanItem } from "./apply.ts";
+import { apply, heldEdits, holds, isValidItemName, localEdits, renderVsDisk, wouldHold, type LocalEdit, type PlanItem } from "./apply.ts";
 import { unifiedDiff } from "./unidiff.ts";
 import { readLock, writeLock, type Lock, type LockEntry, type SkipReason } from "./lock.ts";
 import { State, type SourceRead } from "./state.ts";
@@ -44,7 +44,8 @@ import {
 import { skillsWarning, missingSkills, skillRoots, type SkillsMissing } from "./agent-skills.ts";
 import { planClaudeSettings, type SettingsPlan } from "./claudesettings.ts";
 import {
-  emptyScopeReport, keyToTypeName, type HeldItem, type ItemChange, type ScopeReport, type SyncReport, type TrustRequest,
+  emptyScopeReport, keyToTypeName, type DetachCopy, type DiscardCopy, type HeldItem, type ItemChange, type ScopeReport, type SyncReport,
+  type TrustRequest,
 } from "./report.ts";
 
 export interface EngineContext {
@@ -1307,10 +1308,14 @@ function heldOf(ctx: EngineContext, scope: ScopeName, scopeCfg: ScopeConfig, loc
   const extraFiles: NonNullable<StatusScope["extraFiles"]> = [];
   for (const [key, entry] of Object.entries(lock)) {
     const h = parseLockKey(key).harness;
-    if (isPluginKey(key) || h === undefined || !keeps.includes(h) || entry.skipped || entry.block || entry.partial) continue;
+    if (isPluginKey(key) || h === undefined || !keeps.includes(h) || entry.skipped || entry.block || entry.partial || entry.detached) continue;
     const root = rootOfKey(rc, key) ?? targetDir;
     const edits = localEdits(key, root, entry);
-    if (holds(edits)) held.push({ key, paths: edits.map((e) => ({ path: shownPath(base, targetDir, root, e.path), change: e.change })) });
+    // Every file of the lock gone: missing, as the sync report calls it (k311).
+    const missing = edits.length > 0 && Object.keys(entry.files).every((f) => edits.some((e) => e.path === f && e.change === "deleted"));
+    if (holds(edits)) {
+      held.push({ key, ...(missing ? { missing: true as const } : {}), paths: edits.map((e) => ({ path: shownPath(base, targetDir, root, e.path), change: e.change })) });
+    }
     else if (edits.length > 0) extraFiles.push({ key, paths: edits.map((e) => shownPath(base, targetDir, root, e.path)) });
   }
   return { ...(held.length ? { held } : {}), ...(extraFiles.length ? { extraFiles } : {}) };
@@ -1773,7 +1778,8 @@ export async function diffItems(given: EngineContext, want: { type?: ItemType; n
       const base = baseOf(ctx, scope);
       for (const key of [...keys].sort()) {
         const entry = p.oldLock[key];
-        if (!entry || entry.skipped || entry.block || entry.partial || !p.keepsEdits(key)) continue;
+        // A race-partial entry (k310) is shown too: a sync holds it and points here (k311).
+        if (!entry || entry.skipped || entry.block || entry.detached || !p.keepsEdits(key)) continue;
         const root = p.rootOf(key);
         const it = planned.get(key);
         const own = parseLockKey(key).target;
@@ -1799,6 +1805,230 @@ export async function diffItems(given: EngineContext, want: { type?: ItemType; n
 /** An item's name as its lock key holds it: a file item's without its extension. */
 function itemNameOf(k: { type: ItemType; name: string }): string {
   return k.type === "skill" ? k.name : k.name.replace(/\.md$/, "");
+}
+
+// ---- discard and detach (k311) ----------------------------------------------------------------
+
+/** `discard` and `detach`: `--scope` and `--target`, the one target whose copy they act on. */
+export interface ItemOptions extends SyncOptions {
+  target?: Harness;
+}
+
+export interface DiscardReport {
+  /** Each copy of the item looked at, per scope (user first) and sorted by key. */
+  copies: DiscardCopy[];
+  warnings: string[];
+  /** No item of that name is declared or installed in the scopes looked at. */
+  unknown?: true;
+  /** Config error: nothing was looked at. */
+  error?: string;
+}
+
+export interface DetachReport {
+  copies: DetachCopy[];
+  warnings: string[];
+  unknown?: true;
+  error?: string;
+}
+
+/** The scopes `discard`, `detach` and `diff` look at: the user scope, the project scope unless
+ *  its targets are unresolved. */
+function itemScopes(config: LoadedConfig, targets: TargetSelection, scope: SyncOptions["scope"]): [ScopeName, ScopeConfig][] {
+  const sel = scope ?? "all";
+  const out: [ScopeName, ScopeConfig][] = [];
+  if (sel === "user" || sel === "all") out.push(["user", config.user]);
+  if ((sel === "project" || sel === "all") && config.project && !targets.projectUnresolved) out.push(["project", config.project]);
+  return out;
+}
+
+/** A user-scope Hermes copy while the Hermes home differs from the one the lock's entries were
+ *  synced under (spec §16.2): its files are under the old home; the next sync moves it. */
+function hermesHomeMoved(ctx: EngineContext, targets: TargetSelection, scope: ScopeName, key: string): boolean {
+  return scope === "user" && parseLockKey(key).harness === "hermes" && targets.user.includes("hermes") &&
+    !samePath(hermesHomeOf(ctx), recordedHermesHome(ctx));
+}
+
+/**
+ * `skilletor discard` (k311, spec §6.3): each copy of an item with local edits a sync holds – on a
+ * target `keepLocalEdits` names: edited, missing, no longer declared, rendering empty, raced – and
+ * each detached copy gets what `sync --force` would make of it, and only those copies: the render
+ * over it, a missing one installed anew, one no longer declared (or rendering empty) removed with
+ * its edits. Files the render lacks stay and are named. The hold ends (its held.json mark goes); a
+ * detached copy is skilletor's again. A sync's own steps up to the plan, under the sync lock; no
+ * other copy, record or file of the scope is touched.
+ */
+export async function discardItems(given: EngineContext, want: { type?: ItemType; name: string }, opts: ItemOptions = {}): Promise<DiscardReport> {
+  return withSyncLock(given, async (state) => {
+    const ctx = scoped(given);
+    const loaded = loadWithTargets(ctx, opts.scope !== "user");
+    if ("error" in loaded) return { copies: [], warnings: [], error: loaded.error };
+    const { config, targets } = loaded;
+    const resolveSource = runResolver(cacheRootOf(ctx), ctx.timeoutMs);
+    const out: DiscardReport = { copies: [], warnings: [] };
+    const matches = itemMatcher(want);
+    let known = false;
+    for (const [scope, scopeCfg] of itemScopes(config, targets, opts.scope)) {
+      let p: PlanPreview | undefined;
+      const rep = await syncScopeRun(ctx, config, scopeCfg, scope, targets[scope], {}, state, resolveSource, [], undefined, (x) => {
+        p = x;
+      });
+      out.warnings.push(...rep.warnings);
+      if (!p) continue;
+      const pv: PlanPreview = p;
+      const { keys, declared } = itemKeys(pv, matches);
+      if (keys.length > 0 || declared) known = true;
+      const planned = new Map(pv.plan.map((it) => [it.key, it]));
+      const targetDir = targetDirOf(ctx, scope);
+      const base = baseOf(ctx, scope);
+      const take = new Set<string>();
+      const copies: DiscardCopy[] = [];
+      for (const key of keys) {
+        if (opts.target !== undefined && parseLockKey(key).harness !== opts.target) continue;
+        const entry = pv.oldLock[key];
+        const it = planned.get(key);
+        const kept = pv.keep.includes(key);
+        const copy: DiscardCopy = { key, scope, outcome: "nothing" };
+        copies.push(copy);
+        if (!entry) continue;
+        const root = pv.rootOf(key);
+        let edits: LocalEdit[] = [];
+        if (!entry.detached) {
+          if (!pv.keepsEdits(key)) continue;
+          if (kept) {
+            // Its source is out of reach (the warning says why): no render to put over the edits.
+            if (!entry.partial && holds(localEdits(key, root, entry))) copy.outcome = "no-render";
+            continue;
+          }
+          edits = wouldHold(key, root, entry, it && !it.skipped ? it.output : undefined);
+          if (edits.length === 0) continue;
+        } else if (!it) {
+          if (kept) copy.outcome = "no-render"; // else no longer declared: the next sync drops the mark
+          continue;
+        }
+        if (hermesHomeMoved(ctx, targets, scope, key)) {
+          copy.outcome = "hermes-home-moved";
+          continue;
+        }
+        const output = it && !it.skipped ? it.output : new Map<string, Buffer>();
+        // A detached copy owns no files: taken back while its item renders empty, apply writes a skip
+        // entry and nothing else – the user's files stay, all of them.
+        if (entry.detached) copy.outcome = it?.skipped ? "reattached-empty" : "reattached";
+        else if (!it || it.skipped) {
+          copy.outcome = "removed";
+          copy.removal = it ? "renders-empty" : "undeclared";
+        } else {
+          const files = Object.keys(entry.files);
+          const gone = new Set(edits.filter((e) => e.change === "deleted").map((e) => e.path));
+          copy.outcome = files.length > 0 && files.every((f) => gone.has(f)) ? "reinstalled" : "discarded";
+        }
+        const lacks = localEdits(key, root, entry.detached ? { ...entry, files: {} } : entry)
+          .filter((e) => e.change === "added" && !output.has(e.path))
+          .map((e) => shownPath(base, targetDir, root, e.path));
+        if (lacks.length > 0 && copy.outcome !== "reattached-empty") copy.kept = lacks;
+        take.add(key);
+      }
+      out.copies.push(...copies);
+      if (take.size === 0) continue;
+      const result = apply(pv.plan.filter((it) => take.has(it.key)), {
+        targetDir, force: true, keep: Object.keys(pv.oldLock).filter((key) => !take.has(key)), rootOf: pv.rootOf,
+        reattach: (key) => take.has(key),
+      });
+      for (const c of result.conflicts) {
+        out.warnings.push(`${c.key} (${scope} scope): ${c.path} is not a file and was left as it is: the render's file was not written there`);
+      }
+      const lockPath = join(targetDir, "skilletor.lock.json");
+      const marks = state.held(lockPath);
+      for (const key of take) delete marks[key];
+      state.putHeld(lockPath, marks);
+    }
+    if (!known) out.unknown = true;
+    return out;
+  });
+}
+
+/**
+ * `skilletor detach` (k311, spec §6.3): each installed copy of an item becomes the user's own – its
+ * files stay as they are; its lock entry keeps source, version and `via` but no files, marked
+ * `detached`, so every sync passes it by silently (nothing written, held or reported) until
+ * `discard` takes it back or the item drops out of the config (the mark goes, the files stay). A
+ * copy no longer declared is let go of at once. The config is not touched; no source is read.
+ */
+export async function detachItems(given: EngineContext, want: { type?: ItemType; name: string }, opts: ItemOptions = {}): Promise<DetachReport> {
+  return withSyncLock(given, async (state) => {
+    const ctx = scoped(given);
+    const loaded = loadWithTargets(ctx, opts.scope !== "user");
+    if ("error" in loaded) return { copies: [], warnings: [], error: loaded.error };
+    const { config, targets } = loaded;
+    const out: DetachReport = { copies: [], warnings: [] };
+    const matches = itemMatcher(want);
+    let known = false;
+    for (const [scope, scopeCfg] of itemScopes(config, targets, opts.scope)) {
+      const lockPath = join(targetDirOf(ctx, scope), "skilletor.lock.json");
+      const lock = readLock(lockPath);
+      const active = targets[scope];
+      const explicit = scopeCfg.install.filter((i) => matches(i.type, i.name));
+      const rows = new Set(explicit.flatMap((i) => i.into === "plugin"
+        ? [pluginKey(i.target)]
+        : receivers(active, i.type, scope).map((h) => lockKey(h, i.target))));
+      const keys = new Set(rows);
+      for (const key of Object.keys(lock)) {
+        const k = parseLockKey(key);
+        if (matches(k.type, itemNameOf(k))) keys.add(key);
+      }
+      if (keys.size > 0 || explicit.length > 0) known = true;
+      let changed = false;
+      const marks = state.held(lockPath);
+      for (const key of [...keys].sort()) {
+        const k = parseLockKey(key);
+        if (opts.target !== undefined && k.harness !== opts.target) continue;
+        const entry = lock[key];
+        const copy: DetachCopy = { key, scope, outcome: "detached" };
+        out.copies.push(copy);
+        if (isPluginKey(key)) copy.outcome = "plugin";
+        else if (!entry || entry.skipped) copy.outcome = "not-installed";
+        else if (entry.block) copy.outcome = "section";
+        else if (entry.detached) copy.outcome = "already";
+        else if (hermesHomeMoved(ctx, targets, scope, key)) copy.outcome = "hermes-home-moved";
+        else {
+          const declared = rows.has(key) || (k.harness !== undefined && active.includes(k.harness) && coverOf(scopeCfg, k, entry).length > 0);
+          if (declared) {
+            const next: LockEntry = { source: entry.source, version: entry.version, files: {}, detached: true };
+            if (entry.via) next.via = entry.via;
+            lock[key] = next;
+          } else {
+            delete lock[key];
+            copy.outcome = "released";
+          }
+          delete marks[key];
+          changed = true;
+        }
+      }
+      if (changed) {
+        writeLock(lockPath, lock);
+        state.putHeld(lockPath, marks);
+      }
+    }
+    if (!known) out.unknown = true;
+    return out;
+  });
+}
+
+/** Does an item type and name match `want` (`[type:]name`, names compared as the catalog does)? */
+function itemMatcher(want: { type?: ItemType; name: string }): (type: ItemType, name: string) => boolean {
+  const name = nameKey(want.name);
+  return (type, n) => (want.type === undefined || want.type === type) && nameKey(n) === name;
+}
+
+/** The lock keys of a scope's plan and lock that match, sorted, and whether the scope declares
+ *  such an item explicitly (built or not). */
+function itemKeys(p: PlanPreview, matches: (type: ItemType, name: string) => boolean): { keys: string[]; declared: boolean } {
+  const keys = new Set<string>();
+  for (const it of p.plan) if (matches(it.type, it.name)) keys.add(it.key);
+  for (const key of Object.keys(p.oldLock)) {
+    const k = parseLockKey(key);
+    if (matches(k.type, itemNameOf(k))) keys.add(key);
+  }
+  return { keys: [...keys].sort(), declared: p.explicit.some((i) => matches(i.type, i.name)) };
 }
 
 /** One file's unified diff: `a/` the render, `b/` the disk, `/dev/null` for a side without it. */
@@ -2103,12 +2333,15 @@ function moveHermesHome(
       for (const key of edited) delete left[key];
       writeLock(lockPath, left);
     }
-    const removed = moved.length - edited.length;
-    warnings.push(`Hermes home changed from ${previous} to ${current}: ` +
-      (removed > 0 ? `${removed} item(s) removed from the old home` : "") +
-      (removed > 0 && edited.length > 0 ? ", " : "") +
-      (edited.length > 0 ? `${edited.length} item(s) with local edits left there as they are (${edited.join(", ")})` : "") +
-      "; what is declared installs anew under the new one");
+    // A detached copy (k311) is the user's: the lock lets go of it silently, its files stay.
+    const detached = moved.filter((key) => lock[key]!.detached).length;
+    const removed = moved.length - edited.length - detached;
+    const parts = [
+      ...(removed > 0 ? [`${removed} item(s) removed from the old home`] : []),
+      ...(edited.length > 0 ? [`${edited.length} item(s) with local edits left there as they are (${edited.join(", ")})`] : []),
+      ...(detached > 0 ? [`${detached} detached item(s) left there as they are`] : []),
+    ];
+    warnings.push(`Hermes home changed from ${previous} to ${current}: ${parts.join(", ")}; what is declared installs anew under the new one`);
   }
   state.putHermesHome(samePath(current, hermesDefaultOf(ctx)) ? undefined : current);
 }
@@ -2227,6 +2460,8 @@ export interface StatusReport {
     declared: {
       key: string; source: string; installed: boolean; via?: string; skipped?: SkipReason; skillsMissing?: string[];
       partial?: true;
+      /** The user made the copy their own (`skilletor detach`, k311): not installed by skilletor. */
+      detached?: true;
     }[];
     orphans: string[];
     /** Each wildcard with the number of items currently installed through it. */
@@ -2238,7 +2473,7 @@ export interface StatusReport {
     /** Installed items whose files differ from the lock on a target `keepLocalEdits` names (k309):
      *  a file of the lock changed or gone, so a sync holds them. Each changed path as the sync
      *  report shows it, files only the disk has (`added`) included. Absent when none. */
-    held?: { key: string; paths: { path: string; change: LocalEdit["change"] }[] }[];
+    held?: { key: string; missing?: true; paths: { path: string; change: LocalEdit["change"] }[] }[];
     /** Installed items on such a target whose only edits are files the lock does not know (k310):
      *  not held, never deleted by a sync. Each path as `held` shows it. Absent when none. */
     extraFiles?: { key: string; paths: string[] }[];
@@ -2273,7 +2508,8 @@ export function status(given: EngineContext, opts: SyncOptions = {}): StatusRepo
       : receivers(active, i.type, scope).map((h) => ({ key: lockKey(h, i.target), source: i.source })));
     const declaredKeys = new Set(rows.map((r) => r.key));
     const sourceVersions: Record<string, string> = {};
-    for (const entry of Object.values(lock)) sourceVersions[entry.source] = entry.version;
+    // A detached copy (k311) keeps the version it was detached at: not the source's.
+    for (const entry of Object.values(lock)) if (!entry.detached) sourceVersions[entry.source] = entry.version;
     const trustRequests: TrustRequest[] = [];
     const sources = sourcesOf(config, scope);
     for (const name of scopeSources(scopeCfg)) {
@@ -2286,9 +2522,10 @@ export function status(given: EngineContext, opts: SyncOptions = {}): StatusRepo
     const declared: StatusReport["scopes"][number]["declared"] = rows.map((i) => {
       const entry = lock[i.key];
       const d: StatusReport["scopes"][number]["declared"][number] = {
-        key: i.key, source: i.source, installed: entry !== undefined && !entry.skipped,
+        key: i.key, source: i.source, installed: entry !== undefined && !entry.skipped && !entry.detached,
       };
       if (entry?.skipped) d.skipped = entry.skipped;
+      if (entry?.detached) d.detached = true;
       if (entry?.partial) d.partial = true;
       return d;
     });
@@ -2306,6 +2543,10 @@ export function status(given: EngineContext, opts: SyncOptions = {}): StatusRepo
       const label = "pattern" in first ? first.raw : bundleLabel(first);
       if (entry.skipped) {
         declared.push({ key, source: entry.source, installed: false, via: label, skipped: entry.skipped });
+        continue;
+      }
+      if (entry.detached) {
+        declared.push({ key, source: entry.source, installed: false, via: label, detached: true });
         continue;
       }
       const d: StatusReport["scopes"][number]["declared"][number] = { key, source: entry.source, installed: true, via: label };

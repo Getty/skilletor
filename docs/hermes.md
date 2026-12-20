@@ -57,8 +57,11 @@ in `status`, and once in the session's context (again when its source moves), wi
 (moved to `skills/.archive/`) is held as `missing`, not installed anew. A file Hermes only adds
 to a skill (`skill_manage write_file`) holds nothing: `status` shows it, the skill still
 updates, no sync deletes it. `skilletor diff <name>` shows the edits against the current
-render; if you choose to discard them, `skilletor sync --force` puts the render back (and
-reinstalls a missing skill); files the render lacks stay. Hermes' own `.usage.json` and ledger files live
+render. Then you decide: `skilletor discard <name>` pulls the source's state over the held
+copy (reinstalls a missing skill; files the render lacks stay), `skilletor detach <name>`
+makes the copy your own – Hermes serves its version, skilletor no longer updates it – and
+doing nothing keeps it held, without updates. The session's context leaves that choice to you;
+the model is asked not to make it. Hermes' own `.usage.json` and ledger files live
 beside the skills, not in them, and are no edits. This is
 `keepLocalEdits`' default `["hermes"]`
 ([Local edits](configuration.md#local-edits-keeplocaledits),
@@ -78,7 +81,8 @@ So a Hermes started with a home of its own (a service unit, a development home) 
 by every later sync, also by the one a Claude Code or Codex session start runs: you need
 the plugin below only where Hermes is the one harness that runs. A sync under **another**
 home moves the skills: it deletes what skilletor installed in the old home – but a skill with
-local edits, which stays there as it is – and installs in the new one, and warns once. One home at a time — two Hermes profiles that both enable
+local edits or a detached one, which stays there as it is – and installs in the new one, and
+warns once. Until that sync, `discard` and `detach` leave the Hermes copies alone (exit 1). One home at a time — two Hermes profiles that both enable
 the plugin move the user-scope skills back and forth; enable it in one.
 
 ## The plugin under Hermes

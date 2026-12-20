@@ -362,7 +362,9 @@ in all three files; `skilletor.local.json` wins over the project's `skilletor.js
 over the user config, and the user config over the default `["hermes"]` – the user value holds in
 user scope. Any other value, an unknown target or one listed twice is a config error naming the
 file (exit 2). A project skill Hermes reads from Codex's `.agents/skills` (Codex a target of the
-project too) is a `codex` copy: `"codex"` decides it.
+project too) is a `codex` copy: `"codex"` decides it. A held item stays held until you choose
+`skilletor discard` or `skilletor detach`; a copy you detached is yours on any target, whatever
+`keepLocalEdits` says.
 
 ## Templates
 

@@ -17,8 +17,10 @@
 // retry resumes instead of calling skilletor's own output a conflict. Paths equal ignoring
 // case that are one file on disk (a case-insensitive file system, k136) are one path: an item
 // owns what its old entry, or another entry leaving the lock, holds under the other spelling,
-// and a removal never deletes a file the new lock holds that way. `apply` knows nothing
-// about sources.
+// and a removal never deletes a file the new lock holds that way. A detached entry (k311) is the
+// user's copy: planned, it stays as it is and nothing of it is written, `force` or not, unless
+// `reattach` takes it back; no longer planned, it leaves the lock silently, its files untouched.
+// `apply` knows nothing about sources.
 import { existsSync, lstatSync, readFileSync, readdirSync, rmdirSync, rmSync, type Stats } from "node:fs";
 import { dirname, join, relative, resolve as resolvePath, sep } from "node:path";
 import { nameKey, type ItemType } from "./config.ts";
@@ -74,6 +76,10 @@ export interface ApplyOptions {
    *  whose lock entry changed or went is held, and a file the lock does not own at an output path
    *  with the render's bytes is adopted – unless `force`. Default: none. */
   keepLocalEdits?: (key: string) => boolean;
+  /** Lock keys whose detached entry (k311) the plan takes back (`skilletor discard`): the item is
+   *  treated as not installed, so with `force` its render goes over the user's files and the lock
+   *  owns them again. Default: none – a detached copy is passed by. */
+  reattach?: (key: string) => boolean;
 }
 
 /** One local edit of an item (k309): a path relative to the key's root that differs from the
@@ -197,11 +203,13 @@ function applyPlan(plan: PlanItem[], opts: ApplyOptions, lockPath: string, oldLo
   const keep = new Set(opts.keep ?? []);
   /** Does a key keep its local edits now (k309)? Never with `force`. */
   const keeps = (key: string): boolean => !opts.force && (opts.keepLocalEdits?.(key) ?? false);
+  /** Is the key's old entry the user's own copy (k311), not taken back by this plan? */
+  const detached = (key: string): boolean => Boolean(oldLock[key]?.detached) && !(opts.reattach?.(key) ?? false);
   /** The local edits of a lock entry whose key keeps them (k309), else none: never for a skip
    *  entry, a rules section or a partial entry – what a sync that stopped midway left is no base
    *  to tell an edit from its own half-done work. */
   const editsOf = (key: string, entry: LockEntry | undefined): LocalEdit[] =>
-    keeps(key) && entry && !entry.skipped && !entry.block && !entry.partial ? localEdits(key, rootFor(key), entry) : [];
+    keeps(key) && entry && !entry.skipped && !entry.block && !entry.partial && !entry.detached ? localEdits(key, rootFor(key), entry) : [];
   // Entries no longer declared that hold local edits stay as they are (k309): removing them would
   // lose the edits. Files only the disk has stay anyway (k310): the removal deletes the lock's.
   const heldGone = new Map<string, LocalEdit[]>();
@@ -219,6 +227,12 @@ function applyPlan(plan: PlanItem[], opts: ApplyOptions, lockPath: string, oldLo
 
   for (const it of plan) {
     if (!NAME_RE.test(it.name)) throw new ApplyError(`invalid item name: ${it.name}`);
+    if (detached(it.key)) {
+      // The user's copy (k311): passed by, the entry as it was.
+      newLock[it.key] = oldLock[it.key]!;
+      res.unchanged.push(it.key);
+      continue;
+    }
     if (it.inBlock) {
       recordBlockItem(it, oldLock[it.key], newLock, res);
       continue;
@@ -240,8 +254,9 @@ function applyPlan(plan: PlanItem[], opts: ApplyOptions, lockPath: string, oldLo
       newLock[it.key] = withVia({ source: it.source, version: it.version, files: {}, skipped: it.skipped }, it);
       continue;
     }
-    // A previous skip entry owns nothing: treat the item as not yet installed.
-    const existing = oldLock[it.key]?.skipped ? undefined : oldLock[it.key];
+    // A previous skip entry, or a detached one taken back (k311), owns nothing: treat the item as
+    // not yet installed.
+    const existing = oldLock[it.key]?.skipped || oldLock[it.key]?.detached ? undefined : oldLock[it.key];
     const holders = [existing?.files ?? {}, ...leaving.filter((key) => rootFor(key) === root).map((key) => oldLock[key]!.files)];
     /** The lock hash of the file at `rel`: the item's own, or one held as the same file under a
      *  spelling equal ignoring case (k136) – by its old entry or an entry leaving the lock. */
@@ -403,6 +418,7 @@ function applyPlan(plan: PlanItem[], opts: ApplyOptions, lockPath: string, oldLo
       newLock[key] = oldLock[key]!; // preserve untouched
       continue;
     }
+    if (oldLock[key]!.detached) continue; // the user's copy (k311): the entry goes, nothing said, the files stay
     const edits = heldGone.get(key);
     if (edits) {
       res.held.push(heldItem(key, oldLock[key]!, edits, false, "undeclared"));
@@ -450,7 +466,7 @@ function writeSalvageLock(lockPath: string, oldLock: Lock, landed: Landed): void
 /** An item's entry after a run that stopped inside it: its old files (a skip entry has none), the
  *  ones that landed over them, marked partial. */
 function partialEntry(item: PlanItem, prev: LockEntry | undefined, files: Record<string, string>): LockEntry {
-  const base = prev?.skipped ? undefined : prev;
+  const base = prev?.skipped || prev?.detached ? undefined : prev;
   return withVia({ source: item.source, version: item.version, files: { ...base?.files, ...files }, partial: true }, item);
 }
 
@@ -459,12 +475,16 @@ function partialEntry(item: PlanItem, prev: LockEntry | undefined, files: Record
  *  (TRANSIENT_DIRS, tools/skill_ledger.py), which its ledger keeps out of a skill's snapshot. */
 const TRANSIENT_DIRS = new Set([".venv", "venv", "env", ".env", "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".git"]);
 
+/** Files a desktop's file manager leaves in any directory it shows – Finder's `.DS_Store`,
+ *  Explorer's `Thumbs.db` and `desktop.ini` – never a local edit (k311), in any case of spelling. */
+const DESKTOP_FILES = new Set([".ds_store", "thumbs.db", "desktop.ini"]);
+
 /**
  * How the files of a lock entry differ from it on disk (k309), sorted by path: a file whose bytes
  * differ, or that is no file any more (a link, a directory, a link or file above it inside the
  * item's own path – then that path); a file gone; and, in the item's own directory (a skill's),
- * every file or link the entry does not hold, transient directories aside. The executable bit is
- * no edit: the lock hashes bytes only. Reads, never writes.
+ * every file or link the entry does not hold, transient directories and a file manager's own files
+ * aside. The executable bit is no edit: the lock hashes bytes only. Reads, never writes.
  */
 export function localEdits(key: string, root: string, entry: LockEntry): LocalEdit[] {
   const own = ownPath(key);
@@ -487,7 +507,7 @@ export function localEdits(key: string, root: string, entry: LockEntry): LocalEd
       const st = lstatOrUndefined(safeJoin(root, rel));
       if (st?.isDirectory()) {
         if (!TRANSIENT_DIRS.has(name)) walk(rel);
-      } else if (st && entry.files[rel] === undefined && !found.has(rel)) {
+      } else if (st && entry.files[rel] === undefined && !found.has(rel) && !DESKTOP_FILES.has(name.toLowerCase())) {
         found.set(rel, "added");
       }
     }
@@ -499,6 +519,29 @@ export function localEdits(key: string, root: string, entry: LockEntry): LocalEd
 /** The local edits a sync holds an item for (k309): those the render does not make anyway. */
 export function heldEdits(key: string, root: string, entry: LockEntry, output: Map<string, Buffer>): LocalEdit[] {
   return localEdits(key, root, entry).filter((e) => !renderHas(root, e, output));
+}
+
+/**
+ * The local edits a sync without `force` would hold a copy for now (k311, `skilletor discard`), or
+ * none, as `apply` decides it: against `output`, the copy's render – undefined when the sync would
+ * remove the copy (no longer declared, or rendering empty now). A partial entry is held only for a
+ * file of the render whose bytes are neither the lock's nor the render's (the write loop's check,
+ * k310); a skip entry, a rules section and a detached copy never.
+ */
+export function wouldHold(key: string, root: string, entry: LockEntry, output: Map<string, Buffer> | undefined): LocalEdit[] {
+  if (entry.skipped || entry.block || entry.detached) return [];
+  if (entry.partial) {
+    const raced: LocalEdit[] = [];
+    for (const [rel, buf] of output ?? []) {
+      const locked = entry.files[rel];
+      if (locked === undefined || inspect(root, rel, ownPath(key)).kind !== "file") continue;
+      const disk = hashBuffer(readFileSync(safeJoin(root, rel)));
+      if (disk !== locked && disk !== hashBuffer(buf)) raced.push({ path: rel, change: "modified" });
+    }
+    return raced;
+  }
+  const edits = output ? heldEdits(key, root, entry, output) : localEdits(key, root, entry);
+  return holds(edits) ? edits : [];
 }
 
 /** One path of an item where the render and the disk differ (`skilletor diff`, k309): the bytes

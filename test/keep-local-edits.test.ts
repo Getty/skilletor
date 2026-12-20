@@ -12,9 +12,10 @@ import { makeTmpDir } from "./helpers/tmp.ts";
 import { apply, type ApplyOptions, type PlanItem } from "../src/apply.ts";
 import { ConfigError, loadConfig, type ItemType } from "../src/config.ts";
 import { hashBuffer } from "../src/fsutil.ts";
-import { readLock } from "../src/lock.ts";
-import { check, diffItems, status, sync, type EngineContext } from "../src/engine.ts";
-import { reportHook, reportText } from "../src/report.ts";
+import { readLock, serializeLock } from "../src/lock.ts";
+import { check, detachItems, diffItems, discardItems, status, sync, type EngineContext } from "../src/engine.ts";
+import { State } from "../src/state.ts";
+import { discardText, reportHook, reportText } from "../src/report.ts";
 import { runHook, type HookContext } from "../src/hooks.ts";
 import { SKILL_GITIGNORE } from "../src/gitignore.ts";
 import type { Harness } from "../src/targets.ts";
@@ -457,7 +458,8 @@ test("sync: a Hermes skill edited in place is held and reported – announced on
       "skilletor: user scope",
       "  held (local edits): hermes:skills/foo — .hermes/skills/foo/SKILL.md modified, .hermes/skills/foo/notes.md added; " +
         "the source is unchanged — kept until you decide: skilletor diff foo shows the edits; " +
-        "if you choose to discard them: skilletor sync --force (it also overwrites every other conflict; files the render lacks stay)",
+        "to discard them: skilletor discard foo --target hermes --scope user (files the render lacks stay); " +
+        "to keep them as your own copy, without updates: skilletor detach foo --target hermes --scope user",
     ].join("\n"));
     assert.equal(readFileSync(m.hermesFile("foo/SKILL.md"), "utf8"), ENGINE_SKILL("line 1\nmine\nline 3\n"));
 
@@ -518,7 +520,7 @@ test("sync: Claude Code beside Hermes – its edited copy is overwritten as befo
 
 // An uninstalled item that holds edits stays – files and lock entry – and is reported; check does
 // not count it (neither as an orphan nor through what the last sync left unreached, k70), and
-// status shows it. `sync --force` removes it.
+// status shows it. `sync --force` removes it (and so does `discard`, k311).
 test("uninstalled while held: not removed, reported, no drift for check, shown by status", async () => {
   const m = machine();
   try {
@@ -528,7 +530,7 @@ test("uninstalled while held: not removed, reported, no drift for check, shown b
     const r = await sync(m.ctx);
     assert.deepEqual(r.scopes[0]!.removed, []);
     assert.deepEqual(r.scopes[0]!.held!.map((h) => [h.key, h.removal, h.announce]), [["hermes:skills/foo", "undeclared", true]]);
-    assert.match(reportText(r), /^ {2}held \(local edits\): hermes:skills\/foo — \.hermes\/skills\/foo\/SKILL\.md modified; no longer declared — not removed until you decide; if you choose to remove it with its edits: skilletor sync --force \(it also overwrites every other conflict\)$/m);
+    assert.match(reportText(r), /^ {2}held \(local edits\): hermes:skills\/foo — \.hermes\/skills\/foo\/SKILL\.md modified; no longer declared — not removed until you decide; to remove it with its edits: skilletor discard foo --target hermes --scope user; to keep it as your own copy: skilletor detach foo --target hermes --scope user$/m);
     assert.equal(readFileSync(m.hermesFile("foo/SKILL.md"), "utf8"), "mine\n");
     assert.ok(readLock(join(m.home, ".claude/skilletor.lock.json"))["hermes:skills/foo"]);
 
@@ -586,9 +588,12 @@ test("hooks: a hold is announced once and when its source moves; the context lea
     assert.equal(out.systemMessage, "skilletor: 1 item(s) held (local edits)");
     assert.equal(out.hookSpecificOutput?.additionalContext, [
       "- held (local edits) in user scope: skill foo@mine (hermes) — .hermes/skills/foo/SKILL.md modified; the source is unchanged. " +
-        "Show the edits: skilletor diff foo. Who made them and when: hermes curator ledger --skill foo",
-      "- skilletor keeps held items as they are, without updates, until the user decides. Tell the user about them and let them " +
-        "decide; do not revert, merge or discard the edits yourself. If the user chooses to discard them: skilletor sync --force (it also overwrites every other conflict)",
+        "Show the edits: skilletor diff foo. Who made them and when: hermes curator ledger --skill foo. If the user chooses: " +
+        "skilletor discard foo --target hermes --scope user puts the source's version over the edits; " +
+        "skilletor detach foo --target hermes --scope user keeps them as the user's own copy, without updates",
+      "- skilletor keeps held items as they are, without updates, until the user decides; doing nothing keeps them so. Tell the user " +
+        "about them and let them decide: do not revert, merge or discard the edits yourself, and run skilletor discard or skilletor detach " +
+        "only when the user chooses it.",
     ].join("\n"));
 
     assert.deepEqual(await runHook("session-start", { source: "startup" }, hermes), {}, "said once: quiet");
@@ -604,8 +609,8 @@ test("hooks: a hold is announced once and when its source moves; the context lea
 
 // S2 (k310): a skill whose directory is gone – Hermes' curator moves one to skills/.archive/ – is
 // held, not installed anew behind the curator's back. Text, JSON and hook context say it is
-// missing and that sync --force reinstalls it; no diff is offered (there is nothing on disk).
-test("sync: a Hermes skill whose directory is gone is held as missing; the reports say --force reinstalls it", async () => {
+// missing and that discard reinstalls it (k311; sync --force still does); no diff is offered (there is nothing on disk).
+test("sync: a Hermes skill whose directory is gone is held as missing; the reports say discard reinstalls it", async () => {
   const m = machine();
   try {
     await sync(m.ctx);
@@ -613,12 +618,12 @@ test("sync: a Hermes skill whose directory is gone is held as missing; the repor
     renameSync(m.hermesFile("foo"), m.hermesFile(".archive/foo"));
     const r = await sync(m.ctx);
     assert.deepEqual(r.scopes[0]!.held!.map((h) => [h.key, h.missing, h.paths.map((p) => p.change)]), [["hermes:skills/foo", true, ["deleted", "deleted"]]]);
-    assert.match(reportText(r), /^ {2}held \(local edits\): hermes:skills\/foo — missing \(\.hermes\/skills\/foo\/\.gitignore deleted, \.hermes\/skills\/foo\/SKILL\.md deleted\); the source is unchanged — not reinstalled until you decide; if you choose to reinstall it: skilletor sync --force \(it also overwrites every other conflict\)$/m);
+    assert.match(reportText(r), /^ {2}held \(local edits\): hermes:skills\/foo — missing \(\.hermes\/skills\/foo\/\.gitignore deleted, \.hermes\/skills\/foo\/SKILL\.md deleted\); the source is unchanged — not reinstalled until you decide; to reinstall it: skilletor discard foo --target hermes --scope user; to keep it gone, without updates: skilletor detach foo --target hermes --scope user$/m);
     assert.equal(existsSync(m.hermesFile("foo")), false);
     // The hook context of a fresh announcement.
     rmSync(join(m.ctx.stateRoot, "held.json"));
     const context = reportHook(await sync(m.ctx)).additionalContext ?? "";
-    assert.match(context, /^- held \(local edits\) in user scope: skill foo@mine \(hermes\) — missing \(\.hermes\/skills\/foo\/\.gitignore deleted, \.hermes\/skills\/foo\/SKILL\.md deleted\); the source is unchanged, so it is not reinstalled; if the user chooses, skilletor sync --force reinstalls it\. Who made them and when: hermes curator ledger --skill foo$/m);
+    assert.match(context, /^- held \(local edits\) in user scope: skill foo@mine \(hermes\) — missing \(\.hermes\/skills\/foo\/\.gitignore deleted, \.hermes\/skills\/foo\/SKILL\.md deleted\); the source is unchanged, so it is not reinstalled\. Who made them and when: hermes curator ledger --skill foo\. If the user chooses: skilletor discard foo --target hermes --scope user reinstalls it; skilletor detach foo --target hermes --scope user keeps it gone, without updates$/m);
     assert.doesNotMatch(context, /skilletor diff/);
 
     const forced = await sync(m.ctx, { force: true });
@@ -649,7 +654,7 @@ test("status and hooks: an added file alone is shown, not held; beside an edit t
       { path: ".hermes/skills/foo/SKILL.md", change: "modified" }, { path: ".hermes/skills/foo/notes.md", change: "added" },
     ] }], undefined]);
     const context = reportHook(await sync(m.ctx)).additionalContext ?? "";
-    assert.match(context, /\n- skilletor keeps held items as they are, without updates, until the user decides\. Tell the user about them and let them decide; do not revert, merge or discard the edits yourself\. If the user chooses to discard them: skilletor sync --force \(it also overwrites every other conflict; files the render lacks stay\)$/);
+    assert.match(context, /skilletor discard foo --target hermes --scope user puts the source's version over the edits \(files the render lacks stay\); skilletor detach foo/);
   } finally {
     m.cleanup();
   }
@@ -665,7 +670,7 @@ test("hooks: a held Claude Code item (keepLocalEdits names claude) names no Herm
     const out = await runHook("session-start", { source: "startup" }, claude);
     assert.equal(out.systemMessage, "skilletor: 1 item(s) held (local edits)");
     const context = out.hookSpecificOutput?.additionalContext ?? "";
-    assert.match(context, /^- held \(local edits\) in user scope: skill foo@mine — skills\/foo\/SKILL\.md modified; the source is unchanged\. Show the edits: skilletor diff foo\n- skilletor keeps held items/);
+    assert.match(context, /^- held \(local edits\) in user scope: skill foo@mine — skills\/foo\/SKILL\.md modified; the source is unchanged\. Show the edits: skilletor diff foo\. If the user chooses: skilletor discard foo --target claude --scope user puts the source's version over the edits; skilletor detach foo --target claude --scope user keeps them as the user's own copy, without updates\n- skilletor keeps held items/);
     assert.doesNotMatch(context, /hermes/);
     assert.equal(readFileSync(join(m.home, ".claude/skills/foo/SKILL.md"), "utf8"), "mine\n");
     assert.equal(reportHook(await sync(m.ctx)).systemMessage, undefined, "said once");
@@ -751,6 +756,371 @@ test("diffItems: the render against the disk for each held copy; nothing for one
       ["--- /dev/null\n+++ b/notes.md\n@@ -0,0 +1 @@\n+bar notes\n"]);
     assert.deepEqual(await diffItems(m.ctx, { name: "nope" }), { items: [], warnings: [], unknown: true });
     assert.deepEqual(await diffItems(m.ctx, { type: "agent", name: "foo" }), { items: [], warnings: [], unknown: true });
+  } finally {
+    m.cleanup();
+  }
+});
+
+// ---- discard and detach (k311, agent-developer k38 part 2) ---------------------------------------
+
+// A detached copy (k311) is a lock entry without files, marked `detached`: the user's own copy.
+// Asserts apply's half of it: planned, the entry stays byte for byte and nothing is written – a
+// moved source, a file in the way and --force alike – and the key is reported unchanged, nothing
+// else; no longer planned, the entry goes from the lock silently (not removed, no files deleted);
+// `reattach` takes it back, with --force over the files the user had.
+test("apply: a detached entry is left alone – nothing written, even with --force; unplanned it goes silently; reattach takes it back", () => {
+  const t = installed();
+  try {
+    const lock = JSON.parse(t.lock);
+    lock["hermes:skills/foo"] = { source: "shared", version: "git:aa", files: {}, detached: true };
+    writeFileSync(t.lockFile, JSON.stringify(lock));
+    const before = readFileSync(t.lockFile, "utf8");
+    writeFileSync(join(t.dir, "skills/foo/SKILL.md"), "mine\n");
+    for (const force of [false, true]) {
+      const res = apply([item("hermes", "skill", "foo", V2)], hermesKeeps(t.dir, { force }));
+      assert.deepEqual([res.unchanged, res.updated, res.added, res.held, res.conflicts, res.written], [["hermes:skills/foo"], [], [], [], [], []], `force ${force}`);
+      assert.equal(t.read("skills/foo/SKILL.md"), "mine\n");
+      assert.equal(readFileSync(t.lockFile, "utf8"), before);
+    }
+    const back = apply([item("hermes", "skill", "foo", V2)], hermesKeeps(t.dir, { force: true, reattach: (key) => key === "hermes:skills/foo" }));
+    assert.deepEqual([back.added, back.held], [["hermes:skills/foo"], []]);
+    assert.equal(t.read("skills/foo/SKILL.md"), "two\n");
+    assert.equal(readLock(t.lockFile)["hermes:skills/foo"]!.detached, undefined);
+
+    writeFileSync(t.lockFile, before);
+    const gone = apply([], hermesKeeps(t.dir));
+    assert.deepEqual([gone.removed, gone.held, gone.unchanged], [[], [], []]);
+    assert.equal(existsSync(t.lockFile), false, "its only entry gone silently");
+    assert.equal(t.read("skills/foo/SKILL.md"), "two\n", "the files stay");
+  } finally {
+    t.tmp.cleanup();
+  }
+});
+
+test("lock: a detached entry round-trips as { source, version, files: {}, detached: true }", () => {
+  const t = installed();
+  try {
+    writeFileSync(t.lockFile, JSON.stringify({ "hermes:skills/foo": { detached: true, files: {}, version: "git:aa", source: "s" } }));
+    assert.deepEqual(readLock(t.lockFile), { "hermes:skills/foo": { detached: true, files: {}, version: "git:aa", source: "s" } });
+    assert.equal(serializeLock(readLock(t.lockFile)),
+      `{\n  "hermes:skills/foo": {\n    "source": "s",\n    "version": "git:aa",\n    "files": {},\n    "detached": true\n  }\n}\n`);
+  } finally {
+    t.tmp.cleanup();
+  }
+});
+
+/** The held items the last sync recorded for the user scope (held.json). */
+const heldMarks = (m: ReturnType<typeof machine>) => new State(m.ctx.stateRoot).held(join(m.home, ".claude", "skilletor.lock.json"));
+const userLock = (m: ReturnType<typeof machine>) => readLock(join(m.home, ".claude", "skilletor.lock.json"));
+
+// Asserts discard's contract on a held copy: the render goes over it as `sync --force` would –
+// the edit gone, a file the render lacks left and named – and only there: the Claude copy of the
+// same item (no local edits) stays at its old render although its source moved, another held
+// item keeps its edit and its mark; the hold of the discarded copy ends (held.json mark gone,
+// the next sync holds nothing of it).
+test("discard: the held copy gets the render, its edits go, files the render lacks stay; nothing else moves", async () => {
+  const m = machine(["claude", "hermes"]);
+  try {
+    await sync(m.ctx);
+    writeFileSync(m.hermesFile("foo/SKILL.md"), "mine\n");
+    writeFileSync(m.hermesFile("foo/notes.md"), "learned\n");
+    writeFileSync(m.hermesFile("bar/SKILL.md"), "mine too\n");
+    m.skill("foo", "foo v2\n");
+    m.skill("bar", "bar v2\n");
+    await sync(m.ctx); // the Claude copies update, the Hermes copies are held
+    const claudeFoo = readFileSync(join(m.home, ".claude/skills/foo/SKILL.md"), "utf8");
+    m.skill("foo", "foo v3\n");
+    m.skill("bar", "bar v3\n");
+    const lockBefore = userLock(m);
+    assert.deepEqual(Object.keys(heldMarks(m)), ["hermes:skills/bar", "hermes:skills/foo"]);
+
+    const r = await discardItems(m.ctx, { name: "foo" });
+    assert.deepEqual(r, { copies: [
+      { key: "hermes:skills/foo", scope: "user", outcome: "discarded", kept: [".hermes/skills/foo/notes.md"] },
+      { key: "skills/foo", scope: "user", outcome: "nothing" },
+    ], warnings: [] });
+    assert.equal(readFileSync(m.hermesFile("foo/SKILL.md"), "utf8"), ENGINE_SKILL("foo v3\n"));
+    assert.equal(readFileSync(m.hermesFile("foo/notes.md"), "utf8"), "learned\n");
+    assert.equal(readFileSync(join(m.home, ".claude/skills/foo/SKILL.md"), "utf8"), claudeFoo, "the copy without edits is not synced");
+    assert.equal(readFileSync(m.hermesFile("bar/SKILL.md"), "utf8"), "mine too\n");
+    const lock = userLock(m);
+    for (const key of ["skills/foo", "skills/bar", "hermes:skills/bar"]) assert.deepEqual(lock[key], lockBefore[key], key);
+    assert.equal(lock["hermes:skills/foo"]!.files["skills/foo/SKILL.md"], hashBuffer(Buffer.from(ENGINE_SKILL("foo v3\n"))));
+    assert.deepEqual(Object.keys(heldMarks(m)), ["hermes:skills/bar"], "the hold ends, the other's mark stays");
+
+    const after = await sync(m.ctx);
+    assert.deepEqual(after.scopes[0]!.held!.map((h) => h.key), ["hermes:skills/bar"], "foo is held no more");
+  } finally {
+    m.cleanup();
+  }
+});
+
+// Every kind of hold discard ends (k311): a missing copy (archived by Hermes' curator) is
+// installed anew; one no longer declared is removed with its edits, a file only the disk has
+// left; one that renders empty now is removed too; one the write-loop race held (a partial entry,
+// k310) is overwritten and its entry is whole again – and `diff` shows that one first (part 1
+// pointed at diff for it, which showed nothing).
+test("discard: missing reinstalled, undeclared and renders-empty removed, race-partial overwritten (diff shows it first)", async () => {
+  const m = machine(["hermes"]);
+  try {
+    m.skill("baz", "baz\n");
+    m.skill("qux", "qux\n");
+    m.config(["foo", "bar", "baz", "qux"]);
+    await sync(m.ctx);
+    // missing
+    mkdirSync(m.hermesFile(".archive"));
+    renameSync(m.hermesFile("foo"), m.hermesFile(".archive/foo"));
+    // undeclared
+    writeFileSync(m.hermesFile("bar/SKILL.md"), "mine\n");
+    writeFileSync(m.hermesFile("bar/notes.md"), "notes\n");
+    // renders empty now
+    writeFileSync(m.hermesFile("baz/SKILL.md"), "mine\n");
+    rmSync(join(m.src, "skills/baz/SKILL.md"));
+    writeFileSync(join(m.src, "skills/baz/SKILL.md.njk"), "---\nname: baz\ndescription: baz\n---\n{% if false %}x{% endif %}\n");
+    // race-partial: what a sync that stopped mid-item left, then an edit
+    const lockFile = join(m.home, ".claude/skilletor.lock.json");
+    const lock = JSON.parse(readFileSync(lockFile, "utf8"));
+    lock["hermes:skills/qux"].partial = true;
+    writeFileSync(lockFile, JSON.stringify(lock));
+    writeFileSync(m.hermesFile("qux/SKILL.md"), "mine\n");
+    m.skill("qux", "qux v2\n");
+    m.config(["foo", "baz", "qux"]);
+    const held = await sync(m.ctx);
+    assert.deepEqual(held.scopes[0]!.held!.map((h) => [h.key, h.missing ?? h.removal ?? "edited"]).sort(),
+      [["hermes:skills/bar", "undeclared"], ["hermes:skills/baz", "renders-empty"], ["hermes:skills/foo", true], ["hermes:skills/qux", "edited"]]);
+    assert.equal(userLock(m)["hermes:skills/qux"]!.partial, true);
+    const d = await diffItems(m.ctx, { name: "qux" });
+    assert.deepEqual(d.items.map((i) => i.key), ["hermes:skills/qux"]);
+    assert.match(d.items[0]!.diff, /\n-qux v2\n\+mine\n/);
+
+    assert.deepEqual((await discardItems(m.ctx, { name: "foo" })).copies, [{ key: "hermes:skills/foo", scope: "user", outcome: "reinstalled" }]);
+    assert.equal(readFileSync(m.hermesFile("foo/SKILL.md"), "utf8"), ENGINE_SKILL("line 1\nline 2\nline 3\n"));
+    assert.equal(existsSync(m.hermesFile(".archive/foo/SKILL.md")), true, "the archived copy stays where the curator put it");
+
+    assert.deepEqual((await discardItems(m.ctx, { name: "bar" })).copies,
+      [{ key: "hermes:skills/bar", scope: "user", outcome: "removed", removal: "undeclared", kept: [".hermes/skills/bar/notes.md"] }]);
+    assert.deepEqual([existsSync(m.hermesFile("bar/SKILL.md")), readFileSync(m.hermesFile("bar/notes.md"), "utf8")], [false, "notes\n"]);
+    assert.equal(userLock(m)["hermes:skills/bar"], undefined);
+
+    assert.deepEqual((await discardItems(m.ctx, { name: "baz" })).copies,
+      [{ key: "hermes:skills/baz", scope: "user", outcome: "removed", removal: "renders-empty" }]);
+    assert.equal(existsSync(m.hermesFile("baz")), false);
+    assert.deepEqual(userLock(m)["hermes:skills/baz"]!.skipped, "renders-empty");
+
+    assert.deepEqual((await discardItems(m.ctx, { name: "qux" })).copies, [{ key: "hermes:skills/qux", scope: "user", outcome: "discarded" }]);
+    assert.equal(readFileSync(m.hermesFile("qux/SKILL.md"), "utf8"), ENGINE_SKILL("qux v2\n", "qux"));
+    assert.equal(userLock(m)["hermes:skills/qux"]!.partial, undefined);
+
+    assert.deepEqual(heldMarks(m), {});
+    const next = await sync(m.ctx);
+    // Nothing held, nothing written: only the skip line every sync prints for an item rendering empty.
+    assert.deepEqual([next.scopes[0]!.held, reportText(next)], [undefined, "skilletor: user scope\n  · hermes:skills/baz skipped (renders empty)"]);
+  } finally {
+    m.cleanup();
+  }
+});
+
+// What discard leaves alone: a copy without local edits ("nothing", exit 0 in the CLI), an item
+// neither declared nor installed (`unknown`, exit 2), a copy of another target than --target, a
+// copy on a target keepLocalEdits does not name (never held: a sync overwrites its drift anyway).
+test("discard: nothing for a copy without edits, unknown for no item, --target picks one copy", async () => {
+  const m = machine(["claude", "hermes"]);
+  try {
+    await sync(m.ctx);
+    assert.deepEqual(await discardItems(m.ctx, { name: "bar" }), { copies: [
+      { key: "hermes:skills/bar", scope: "user", outcome: "nothing" }, { key: "skills/bar", scope: "user", outcome: "nothing" },
+    ], warnings: [] });
+    assert.deepEqual(await discardItems(m.ctx, { name: "nope" }), { copies: [], warnings: [], unknown: true });
+    assert.deepEqual(await discardItems(m.ctx, { type: "agent", name: "foo" }), { copies: [], warnings: [], unknown: true });
+
+    writeFileSync(m.hermesFile("foo/SKILL.md"), "mine\n");
+    writeFileSync(join(m.home, ".claude/skills/foo/SKILL.md"), "mine\n");
+    assert.deepEqual((await discardItems(m.ctx, { name: "foo" }, { target: "claude" })).copies, [{ key: "skills/foo", scope: "user", outcome: "nothing" }]);
+    assert.equal(readFileSync(join(m.home, ".claude/skills/foo/SKILL.md"), "utf8"), "mine\n", "discard writes no copy that is not held");
+    assert.equal(readFileSync(m.hermesFile("foo/SKILL.md"), "utf8"), "mine\n", "nor one of another target");
+    assert.deepEqual((await discardItems(m.ctx, { name: "foo" }, { target: "hermes", scope: "user" })).copies,
+      [{ key: "hermes:skills/foo", scope: "user", outcome: "discarded" }]);
+  } finally {
+    m.cleanup();
+  }
+});
+
+// Asserts detach's contract (k311): the copy's files stay as they are, its lock entry becomes one
+// without files marked detached (source, version and via kept), the hold and its mark end. Every
+// sync then passes it by silently – the source moves, nothing written, nothing held, no report
+// line, no hook output – while the other target's copy keeps updating; check counts no drift;
+// status shows it detached. discard takes it back under skilletor, the render over it.
+test("detach: the copy becomes the user's – files untouched, a file-less detached entry; syncs pass it by silently", async () => {
+  const m = machine(["claude", "hermes"]);
+  try {
+    await sync(m.ctx);
+    writeFileSync(m.hermesFile("foo/SKILL.md"), "mine\n");
+    await sync(m.ctx);
+    const version = userLock(m)["hermes:skills/foo"]!.version;
+    const r = await detachItems(m.ctx, { name: "foo" }, { target: "hermes" });
+    assert.deepEqual(r, { copies: [{ key: "hermes:skills/foo", scope: "user", outcome: "detached" }], warnings: [] });
+    assert.deepEqual(userLock(m)["hermes:skills/foo"], { source: "mine", version, files: {}, detached: true });
+    assert.deepEqual(heldMarks(m), {});
+    assert.equal(readFileSync(m.hermesFile("foo/SKILL.md"), "utf8"), "mine\n");
+    assert.equal(existsSync(m.hermesFile("foo/.gitignore")), true);
+
+    m.skill("foo", "foo v2\n");
+    const s = await sync(m.ctx);
+    assert.equal(readFileSync(m.hermesFile("foo/SKILL.md"), "utf8"), "mine\n");
+    assert.equal(readFileSync(join(m.home, ".claude/skills/foo/SKILL.md"), "utf8"), ENGINE_SKILL("foo v2\n"));
+    assert.equal(s.scopes[0]!.held, undefined);
+    assert.equal(reportText(s), "skilletor: user scope\n  ~ skills/foo (active from the next session)");
+    assert.ok(s.scopes[0]!.unchanged.some((i) => i.key === "hermes:skills/foo"));
+    assert.deepEqual(userLock(m)["hermes:skills/foo"], { source: "mine", version, files: {}, detached: true });
+    assert.equal((await check(m.ctx, { local: true })).changed, false);
+
+    const st = status(m.ctx).scopes[0]!;
+    assert.deepEqual(st.declared.find((d) => d.key === "hermes:skills/foo"), { key: "hermes:skills/foo", source: "mine", installed: false, detached: true });
+    assert.deepEqual([st.held, st.extraFiles], [undefined, undefined]);
+    assert.deepEqual((await diffItems(m.ctx, { name: "foo" })).items, [], "nothing of skilletor's to compare");
+
+    assert.deepEqual((await detachItems(m.ctx, { name: "foo" })).copies, [
+      { key: "hermes:skills/foo", scope: "user", outcome: "already" }, { key: "skills/foo", scope: "user", outcome: "detached" },
+    ], "without --target: every copy");
+    assert.deepEqual((await discardItems(m.ctx, { name: "foo" }, { target: "hermes" })).copies,
+      [{ key: "hermes:skills/foo", scope: "user", outcome: "reattached" }]);
+    assert.equal(readFileSync(m.hermesFile("foo/SKILL.md"), "utf8"), ENGINE_SKILL("foo v2\n"));
+    assert.equal(userLock(m)["hermes:skills/foo"]!.detached, undefined);
+    assert.equal(userLock(m)["skills/foo"]!.detached, true, "the other copy stays detached");
+  } finally {
+    m.cleanup();
+  }
+});
+
+// A detached copy says nothing in a hook, however its source moves (k311); an item that drops out
+// of the config loses its mark silently – no removal reported, its files stay.
+test("detach: hooks stay quiet; undeclared, the mark goes silently and the files stay", async () => {
+  const m = machine(["hermes"]);
+  try {
+    const hermes: HookContext = { ...m.ctx, harness: "hermes", projectDir: join(m.tmp.dir, "nowhere") };
+    mkdirSync(hermes.projectDir!);
+    await runHook("session-start", { source: "startup" }, hermes);
+    writeFileSync(m.hermesFile("foo/SKILL.md"), "mine\n");
+    assert.equal((await runHook("session-start", { source: "startup" }, hermes)).systemMessage, "skilletor: 1 item(s) held (local edits)");
+    assert.deepEqual((await detachItems(m.ctx, { name: "foo" })).copies, [{ key: "hermes:skills/foo", scope: "user", outcome: "detached" }]);
+    m.skill("foo", "foo v2\n");
+    assert.deepEqual(await runHook("session-start", { source: "startup" }, hermes), {});
+    assert.equal(readFileSync(m.hermesFile("foo/SKILL.md"), "utf8"), "mine\n");
+
+    m.config(["bar"]);
+    const s = await sync(m.ctx);
+    assert.deepEqual([s.scopes[0]!.removed, s.scopes[0]!.held, reportText(s)], [[], undefined, ""]);
+    assert.equal(userLock(m)["hermes:skills/foo"], undefined);
+    assert.equal(readFileSync(m.hermesFile("foo/SKILL.md"), "utf8"), "mine\n");
+    assert.equal(existsSync(m.hermesFile("foo/.gitignore")), true);
+  } finally {
+    m.cleanup();
+  }
+});
+
+// Review finding on k311: a detached copy whose item renders empty now is taken back by discard
+// as a skip entry – apply writes nothing over it and deletes nothing (the entry owned no files),
+// so the user's files stay. Asserts the disk, the lock entry and the line say exactly that (the
+// line used to claim "the render written over your copy").
+test("discard: a detached copy whose item renders empty now is taken back as a skip, nothing written, its files stay", async () => {
+  const m = machine(["hermes"]);
+  try {
+    await sync(m.ctx);
+    writeFileSync(m.hermesFile("foo/SKILL.md"), "mine\n");
+    assert.deepEqual((await detachItems(m.ctx, { name: "foo" })).copies, [{ key: "hermes:skills/foo", scope: "user", outcome: "detached" }]);
+    rmSync(join(m.src, "skills/foo/SKILL.md"));
+    writeFileSync(join(m.src, "skills/foo/SKILL.md.njk"), "---\nname: foo\ndescription: foo\n---\n{% if false %}x{% endif %}\n");
+    await sync(m.ctx); // passed by: still detached
+
+    const r = await discardItems(m.ctx, { name: "foo" });
+    assert.deepEqual(r, { copies: [{ key: "hermes:skills/foo", scope: "user", outcome: "reattached-empty" }], warnings: [] });
+    assert.equal(discardText(r.copies),
+      "hermes:skills/foo (user scope): back under skilletor; it renders empty now, so nothing was written and your files stay");
+    assert.equal(readFileSync(m.hermesFile("foo/SKILL.md"), "utf8"), "mine\n");
+    assert.equal(readFileSync(m.hermesFile("foo/.gitignore"), "utf8"), SKILL_GITIGNORE);
+    const entry = userLock(m)["hermes:skills/foo"]!;
+    assert.deepEqual(entry, { source: "mine", version: entry.version, files: {}, skipped: "renders-empty" });
+  } finally {
+    m.cleanup();
+  }
+});
+
+// detach's other answers: a copy held while no longer declared is let go at once (the lock drops
+// it, its files stay; a mark would only vanish at the next sync); a declared copy not installed
+// has nothing to detach; an unknown name is unknown.
+test("detach: undeclared held copy released, declared but not installed, unknown", async () => {
+  const m = machine(["hermes"]);
+  try {
+    await sync(m.ctx);
+    writeFileSync(m.hermesFile("foo/SKILL.md"), "mine\n");
+    m.config(["bar", "baz"]);
+    await sync(m.ctx);
+    assert.deepEqual((await detachItems(m.ctx, { name: "foo" })).copies, [{ key: "hermes:skills/foo", scope: "user", outcome: "released" }]);
+    assert.equal(userLock(m)["hermes:skills/foo"], undefined);
+    assert.equal(readFileSync(m.hermesFile("foo/SKILL.md"), "utf8"), "mine\n");
+    assert.deepEqual(heldMarks(m), {});
+    assert.deepEqual((await detachItems(m.ctx, { name: "baz" })).copies, [{ key: "hermes:skills/baz", scope: "user", outcome: "not-installed" }]);
+    assert.deepEqual(await detachItems(m.ctx, { name: "nope" }), { copies: [], warnings: [], unknown: true });
+  } finally {
+    m.cleanup();
+  }
+});
+
+// Leftovers of part 1 (k311): a wholly missing skill is "missing" in status as in the sync report
+// (JSON `missing`); Finder's and Explorer's droppings (.DS_Store, Thumbs.db, desktop.ini) are no
+// local edit anywhere – not in the held line, not in status' extraFiles, not in diff.
+test("status says missing; .DS_Store, Thumbs.db and desktop.ini are listed nowhere", async () => {
+  const m = machine(["hermes"]);
+  try {
+    await sync(m.ctx);
+    for (const f of [".DS_Store", "Thumbs.db", "desktop.ini", "sub/.DS_Store"]) {
+      mkdirSync(join(m.hermesFile("bar"), f, ".."), { recursive: true });
+      writeFileSync(m.hermesFile(`bar/${f}`), "x");
+    }
+    assert.equal(status(m.ctx).scopes[0]!.extraFiles, undefined);
+    assert.deepEqual((await diffItems(m.ctx, { name: "bar" })).items, []);
+    writeFileSync(m.hermesFile("bar/SKILL.md"), "mine\n");
+    const s = await sync(m.ctx);
+    assert.deepEqual(s.scopes[0]!.held!.map((h) => h.paths), [[{ path: ".hermes/skills/bar/SKILL.md", change: "modified" }]]);
+    assert.deepEqual(status(m.ctx).scopes[0]!.held, [{ key: "hermes:skills/bar", paths: [{ path: ".hermes/skills/bar/SKILL.md", change: "modified" }] }]);
+    assert.doesNotMatch((await diffItems(m.ctx, { name: "bar" })).items[0]!.diff, /DS_Store|Thumbs|desktop/);
+
+    rmSync(m.hermesFile("foo"), { recursive: true });
+    assert.deepEqual(status(m.ctx).scopes[0]!.held!.find((h) => h.key === "hermes:skills/foo"), {
+      key: "hermes:skills/foo", missing: true,
+      paths: [{ path: ".hermes/skills/foo/.gitignore", change: "deleted" }, { path: ".hermes/skills/foo/SKILL.md", change: "deleted" }],
+    });
+  } finally {
+    m.cleanup();
+  }
+});
+
+// The promise to every other user (k311): a target keepLocalEdits does not name, and no discard
+// or detach run, behaves byte for byte as before part 2 – the report text, the lock's bytes (no
+// new field), the JSON report's keys. The literals are what 0.11.4 printed and wrote.
+test("unchanged without keepLocalEdits and the new commands: report text, lock bytes and JSON keys as before", async () => {
+  const m = machine(["claude"]);
+  try {
+    await sync(m.ctx);
+    writeFileSync(join(m.home, ".claude/skills/foo/SKILL.md"), "mine\n");
+    writeFileSync(join(m.home, ".claude/skills/foo/notes.md"), "mine\n");
+    m.skill("foo", "foo v2\n");
+    m.config(["foo"]);
+    const r = await sync(m.ctx);
+    assert.equal(reportText(r), [
+      "skilletor: user scope",
+      "  ~ skills/foo (active from the next session)",
+      "  - skills/bar (removed)",
+      "  overwrote local change: skills/foo/SKILL.md",
+    ].join("\n"));
+    assert.deepEqual(Object.keys(r.scopes[0]!).sort(), ["added", "conflicts", "overwritten", "removed", "scope", "skipped", "trustRequests", "unchanged", "updated", "warnings"]);
+    const h = (s: string) => hashBuffer(Buffer.from(s));
+    assert.equal(readFileSync(join(m.home, ".claude/skilletor.lock.json"), "utf8"), JSON.stringify({ "skills/foo": {
+      source: "mine", version: userLock(m)["skills/foo"]!.version,
+      files: { "skills/foo/.gitignore": h(SKILL_GITIGNORE), "skills/foo/SKILL.md": h(ENGINE_SKILL("foo v2\n")) },
+    } }, null, 2) + "\n");
+    assert.deepEqual(Object.keys(status(m.ctx).scopes[0]!).sort(), ["bundles", "declared", "orphans", "scope", "sourceVersions", "targets", "trustRequests", "wildcards"]);
+    assert.equal(existsSync(join(m.ctx.stateRoot, "held.json")), false);
   } finally {
     m.cleanup();
   }

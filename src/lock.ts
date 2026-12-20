@@ -3,7 +3,8 @@
 //   { "skills/perl-moo": {
 //       "source": "shared", "version": "git:ab12cd3",
 //       "files": { "skills/perl-moo/SKILL.md": "sha256:…" } },
-//     "rules/k8s": { …, "files": {}, "skipped": "renders-empty" } }
+//     "rules/k8s": { …, "files": {}, "skipped": "renders-empty" },
+//     "hermes:skills/greet": { …, "files": {}, "detached": true } }
 //
 // Serialized deterministically (sorted keys) so a no-op run produces identical
 // bytes and never rewrites the file. A lock without entries is not written: the
@@ -30,6 +31,11 @@ export interface LockEntry {
    *  it lists, but the item may not match its source yet. `check` asks for a sync; the next
    *  complete apply of the item drops the marker. */
   partial?: boolean;
+  /** The user made this copy their own (`skilletor detach`, spec §6.3, k311): the entry owns no
+   *  files – those on disk are the user's – and a sync passes the copy by, writing nothing and
+   *  reporting nothing, while it is declared; when it is not, the entry goes silently.
+   *  `skilletor discard` takes the copy back. */
+  detached?: boolean;
 }
 
 export type SkipReason = "renders-empty";
@@ -93,6 +99,7 @@ export function serializeLock(lock: Lock): string {
     if (entry.block) out[key].block = true;
     if (entry.via?.length) out[key].via = [...entry.via];
     if (entry.partial) out[key].partial = true;
+    if (entry.detached) out[key].detached = true;
   }
   return JSON.stringify(out, null, 2) + "\n";
 }

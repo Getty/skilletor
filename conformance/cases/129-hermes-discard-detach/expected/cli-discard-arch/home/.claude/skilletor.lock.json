@@ -1,0 +1,26 @@
+{
+  "hermes:skills/arch": {
+    "source": "shared",
+    "version": "git:a7c5cf8",
+    "files": {
+      "skills/arch/.gitignore": "sha256:fc8e72cc019d4536c45df00567078e36003f1d7183747e03283549741c3424c9",
+      "skills/arch/SKILL.md": "sha256:b9182ec884cc43d169047752e1cab5e383463c894ff869c4d261f1ed38481bd3"
+    }
+  },
+  "hermes:skills/greet": {
+    "source": "shared",
+    "version": "git:a7c5cf8",
+    "files": {
+      "skills/greet/.gitignore": "sha256:fc8e72cc019d4536c45df00567078e36003f1d7183747e03283549741c3424c9",
+      "skills/greet/SKILL.md": "sha256:d3d0f730851cb2c8405a10b2084a02ab9e83e59f9a8eb9a4a15586aee9b90f26"
+    }
+  },
+  "hermes:skills/tidy": {
+    "source": "shared",
+    "version": "git:0000000",
+    "files": {
+      "skills/tidy/.gitignore": "sha256:fc8e72cc019d4536c45df00567078e36003f1d7183747e03283549741c3424c9",
+      "skills/tidy/SKILL.md": "sha256:d572f836f422690eaec701977cd8b097806c96e0a5f81a99f56a8957d04a98ab"
+    }
+  }
+}

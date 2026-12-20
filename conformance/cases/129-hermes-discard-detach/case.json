@@ -1,0 +1,102 @@
+{
+  "description": "k311: the user decides about held items (agent-developer k38 part 2). A lock an earlier sync left; greet's SKILL.md edited in ~/.hermes with a notes.md beside it, tidy's SKILL.md edited, arch archived by the curator (wholly missing, its copy under .archive) – their source moved on. The sync holds all three, its text naming skilletor discard and skilletor detach for each. discard greet puts the render over it, notes.md stays and is named; discard arch reinstalls it (the archived copy stays); detach tidy keeps its files and leaves a file-less lock entry marked detached; discard nope exits 2, discard greet again says nothing to discard. status marks tidy detached, check counts no drift, a sync passes tidy by silently (nothing held, nothing written); discard tidy takes it back, the render over it; the sync after holds nothing.",
+  "git": {
+    "shared": {
+      "url": "https://conformance.invalid/shared.git",
+      "commits": [
+        {
+          "tree": "sources/shared"
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "id": "cli-sync",
+      "op": "cli",
+      "argv": [
+        "sync"
+      ],
+      "tree": true
+    },
+    {
+      "id": "cli-discard-greet",
+      "op": "cli",
+      "argv": [
+        "discard",
+        "greet"
+      ],
+      "tree": true
+    },
+    {
+      "id": "cli-discard-arch",
+      "op": "cli",
+      "argv": [
+        "discard",
+        "skill:arch",
+        "--target",
+        "hermes"
+      ],
+      "tree": true
+    },
+    {
+      "id": "cli-detach-tidy",
+      "op": "cli",
+      "argv": [
+        "detach",
+        "tidy"
+      ],
+      "tree": true
+    },
+    {
+      "id": "cli-discard-again",
+      "op": "cli",
+      "argv": [
+        "discard",
+        "greet"
+      ]
+    },
+    {
+      "id": "cli-discard-unknown",
+      "op": "cli",
+      "argv": [
+        "discard",
+        "nope"
+      ]
+    },
+    {
+      "id": "cli-status",
+      "op": "cli",
+      "argv": [
+        "status"
+      ]
+    },
+    {
+      "id": "status",
+      "op": "status"
+    },
+    {
+      "id": "check",
+      "op": "check"
+    },
+    {
+      "id": "sync",
+      "op": "sync",
+      "tree": true
+    },
+    {
+      "id": "cli-discard-tidy",
+      "op": "cli",
+      "argv": [
+        "discard",
+        "tidy"
+      ],
+      "tree": true
+    },
+    {
+      "id": "sync-after",
+      "op": "sync",
+      "tree": true
+    }
+  ]
+}

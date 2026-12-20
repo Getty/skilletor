@@ -132,7 +132,7 @@ export interface HeldItem extends ItemChange {
   /** The sync would have removed it: no longer declared, or now rendering empty. */
   removal?: "undeclared" | "renders-empty";
   /** Every file of its lock entry is gone (k310), e.g. a skill Hermes' curator archived:
-   *  `sync --force` installs it anew. */
+   *  `skilletor discard` (or `sync --force`) installs it anew. */
   missing?: true;
   /** First seen, or its render moved since it was last reported (spec §8): the hooks tell the
    *  model about it; without it they stay quiet about the item. */
@@ -195,9 +195,17 @@ function isNotable(s: ScopeReport): boolean {
   );
 }
 
-/** How `skilletor diff` names an item: a skill by its name, any other type as `type:name`. */
+/** How `skilletor diff`, `discard` and `detach` name an item: a skill by its name, any other type
+ *  as `type:name`. */
 export function diffOperand(it: { type: ItemType; name: string }): string {
   return it.type === "skill" ? it.name : `${it.type}:${it.name}`;
+}
+
+/** The command that decides about one copy of an item (k311): `skilletor discard foo --target
+ *  hermes --scope user`. Target and scope name the copy alone – `detach` without them would take
+ *  every copy of the item, `discard` every held one. */
+export function choiceCommand(verb: "discard" | "detach", it: { type: ItemType; name: string; target: Harness }, scope: string): string {
+  return `skilletor ${verb} ${diffOperand(it)} --target ${it.target} --scope ${scope}`;
 }
 
 /** A held item's paths: `.hermes/skills/foo/SKILL.md modified, .hermes/skills/foo/notes.md added`;
@@ -207,24 +215,29 @@ function heldPaths(h: HeldItem): string {
   return h.missing ? `missing (${paths})` : paths;
 }
 
-/** What `sync --force` does besides (k310): it overwrites every other conflict, and leaves the files
- *  the render lacks – said when a held item lists an `added` path. */
-function forceAlso(h: HeldItem[]): string {
-  return `(it also overwrites every other conflict${h.some((x) => x.paths.some((p) => p.change === "added")) ? "; files the render lacks stay" : ""})`;
+/** ` (files the render lacks stay)` when a held item lists an `added` path (k310): discard leaves
+ *  those, as `sync --force` does. */
+function lacksStay(h: HeldItem): string {
+  return h.paths.some((p) => p.change === "added") ? " (files the render lacks stay)" : "";
 }
 
 /** The text report's line of a held item (k309), after `held (local edits): <key> — `. The choice
- *  is the user's (k310): the line says what each command does, not what to run. */
-function heldText(h: HeldItem): string {
-  const force = `skilletor sync --force ${forceAlso([h])}`;
+ *  is the user's (k310): the line says what each command does, not what to run – discard puts the
+ *  render over the copy, detach makes it the user's own (k311). */
+function heldText(h: HeldItem, scope: string): string {
+  const discard = choiceCommand("discard", h, scope);
+  const detach = choiceCommand("detach", h, scope);
   if (h.removal) {
     const why = h.removal === "undeclared" ? "no longer declared" : "renders empty now";
-    return `${heldPaths(h)}; ${why} — not removed until you decide; if you choose to remove it with its edits: ${force}`;
+    return `${heldPaths(h)}; ${why} — not removed until you decide; to remove it with its edits: ${discard}${lacksStay(h)}; ` +
+      `to keep it as your own copy: ${detach}`;
   }
   const moved = h.sourceMoved ? "the source changed too" : "the source is unchanged";
-  if (h.missing) return `${heldPaths(h)}; ${moved} — not reinstalled until you decide; if you choose to reinstall it: ${force}`;
+  if (h.missing) {
+    return `${heldPaths(h)}; ${moved} — not reinstalled until you decide; to reinstall it: ${discard}; to keep it gone, without updates: ${detach}`;
+  }
   return `${heldPaths(h)}; ${moved} — ${h.sourceMoved ? "not updated" : "kept"} until you decide: skilletor diff ${diffOperand(h)} ` +
-    `shows the edits; if you choose to discard them: ${force}`;
+    `shows the edits; to discard them: ${discard}${lacksStay(h)}; to keep them as your own copy, without updates: ${detach}`;
 }
 
 export function hasNotable(r: SyncReport): boolean {
@@ -251,7 +264,7 @@ export function reportText(r: SyncReport): string {
     const removed = new Set(s.removed.map((it) => it.key));
     for (const it of s.skipped) if (!removed.has(it.key)) lines.push(`  · ${it.key} skipped (renders empty)`);
     for (const c of s.overwritten) lines.push(`  overwrote local change: ${c.path}`);
-    for (const h of s.held ?? []) lines.push(`  held (local edits): ${h.key} — ${heldText(h)}`);
+    for (const h of s.held ?? []) lines.push(`  held (local edits): ${h.key} — ${heldText(h, s.scope)}`);
     for (const c of s.conflicts) lines.push(`  conflict: ${c.path} ${conflictHint(c)}`);
     for (const t of s.trustRequests) lines.push(`  trust: source "${t.name}" (${backendLabel(t)}) — run: skilletor trust ${t.name}`);
     for (const g of s.gitignoreUpdated ?? []) lines.push(`  ${commitHint(g)}`);
@@ -264,17 +277,25 @@ export function reportText(r: SyncReport): string {
 }
 
 /** A hook context line of a held item (k309), for the model: what it is, what changed, how to see
- *  it – and for a Hermes item, Hermes' own record of who changed it. */
+ *  it – for a Hermes item, Hermes' own record of who changed it – and the user's two choices,
+ *  each as the command for this copy alone (k311). */
 function heldContext(scope: string, h: HeldItem): string {
   const mark = h.target !== "claude" ? ` (${h.target})` : "";
   const state = h.removal
     ? `${h.removal === "undeclared" ? "no longer declared" : "renders empty now"}, so it is not removed`
     : h.missing
-      ? `the source ${h.sourceMoved ? "changed too" : "is unchanged"}, so it is not reinstalled; if the user chooses, skilletor sync --force reinstalls it`
+      ? `the source ${h.sourceMoved ? "changed too" : "is unchanged"}, so it is not reinstalled`
       : h.sourceMoved ? "the source changed too, so it gets no update" : "the source is unchanged";
   const show = h.removal || h.missing ? "" : ` Show the edits: skilletor diff ${diffOperand(h)}.`;
-  const ledger = h.target === "hermes" ? ` Who made them and when: hermes curator ledger --skill ${h.name}` : "";
-  return `held (local edits) in ${scope} scope: ${h.type} ${h.name}@${h.source}${mark} — ${heldPaths(h)}; ${state}.${show}${ledger}`.replace(/\.$/, "");
+  const ledger = h.target === "hermes" ? ` Who made them and when: hermes curator ledger --skill ${h.name}.` : "";
+  const discard = h.removal
+    ? `removes it with its edits${lacksStay(h)}`
+    : h.missing ? "reinstalls it" : `puts the source's version over the edits${lacksStay(h)}`;
+  const detach = h.removal
+    ? "keeps it as the user's own copy"
+    : h.missing ? "keeps it gone, without updates" : "keeps them as the user's own copy, without updates";
+  return `held (local edits) in ${scope} scope: ${h.type} ${h.name}@${h.source}${mark} — ${heldPaths(h)}; ${state}.${show}${ledger} ` +
+    `If the user chooses: ${choiceCommand("discard", h, scope)} ${discard}; ${choiceCommand("detach", h, scope)} ${detach}`;
 }
 
 /** The commit hint for a `.gitignore` whose block sync created or changed (spec §6.4). */
@@ -363,9 +384,83 @@ export function reportHook(report: SyncReport, where?: string): { systemMessage?
   // Held items (k309), first seen or moved since: what they are, then once what the model is to do.
   for (const { scope, h } of held) ctx.push(`- ${heldContext(scope, h)}`);
   if (held.length) {
-    ctx.push("- skilletor keeps held items as they are, without updates, until the user decides. Tell the user about them and let " +
-      "them decide; do not revert, merge or discard the edits yourself. If the user chooses to discard them: skilletor sync --force " +
-      forceAlso(held.map((x) => x.h)));
+    ctx.push("- skilletor keeps held items as they are, without updates, until the user decides; doing nothing keeps them so. Tell the " +
+      "user about them and let them decide: do not revert, merge or discard the edits yourself, and run skilletor discard or skilletor " +
+      "detach only when the user chooses it.");
   }
   return { systemMessage, additionalContext: ctx.length ? ctx.map(displaySafe).join("\n") : undefined };
+}
+
+/** What `skilletor discard` did with one copy of an item (k311). `discarded`: the render written over
+ *  its local edits; `reinstalled`: a missing copy installed anew; `removed`: a held copy the sync
+ *  would have removed (`removal` says why), gone with its edits; `reattached`: a detached copy taken
+ *  back, the render over it; `reattached-empty`: a detached copy taken back while its item renders
+ *  empty – a skip entry now, nothing written or deleted; `nothing`: no local edits, not detached; `no-render`: its source or
+ *  template gave no render (a warning says why); `hermes-home-moved`: a Hermes copy while the
+ *  Hermes home differs from the last sync's. `kept`: files the render lacks, left as they are. */
+export interface DiscardCopy {
+  key: string;
+  scope: "user" | "project";
+  outcome: "discarded" | "reinstalled" | "removed" | "reattached" | "reattached-empty" | "nothing" | "no-render" |
+    "hermes-home-moved";
+  removal?: "undeclared" | "renders-empty";
+  kept?: string[];
+}
+
+/** What `skilletor detach` did with one copy of an item (k311). `detached`: the lock entry now owns
+ *  none of its files and marks it the user's; `released`: a copy no longer declared, its entry gone,
+ *  its files left; `already`: detached before; `not-installed`: nothing of it installed here;
+ *  `section`: a Codex rule, a section of the rules file skilletor assembles; `plugin`: a plugin
+ *  skill, a file of the repository; `hermes-home-moved`: as for discard. */
+export interface DetachCopy {
+  key: string;
+  scope: "user" | "project";
+  outcome: "detached" | "released" | "already" | "not-installed" | "section" | "plugin" | "hermes-home-moved";
+}
+
+/** Did discard or detach leave a copy undone that a later run can do (exit 1)? */
+export function copyFailed(c: DiscardCopy | DetachCopy): boolean {
+  return c.outcome === "no-render" || c.outcome === "hermes-home-moved";
+}
+
+const HOME_MOVED = "the Hermes home changed since the last sync (run skilletor sync first)";
+
+/** `skilletor discard`'s lines, one per copy; `nothing to discard` when no copy is left to name. */
+export function discardText(copies: DiscardCopy[]): string {
+  if (copies.length === 0) return "nothing to discard";
+  return copies.map((c) => {
+    const it = { key: c.key, ...keyToTypeName(c.key), source: "" };
+    const kept = c.kept?.length ? `; files the render lacks stay: ${c.kept.join(", ")}` : "";
+    const head = `${c.key} (${c.scope} scope): `;
+    switch (c.outcome) {
+      case "discarded": return `${head}local edits discarded, the render written over them (${activationOf(it, true)})${kept}`;
+      case "reinstalled": return `${head}reinstalled (${activationOf(it, false)})${kept}`;
+      case "removed": return `${head}removed with its local edits (${c.removal === "renders-empty" ? "renders empty now" : "no longer declared"})${kept}`;
+      case "reattached": return `${head}back under skilletor, the render written over your copy (${activationOf(it, true)})${kept}`;
+      case "reattached-empty": return `${head}back under skilletor; it renders empty now, so nothing was written and your files stay`;
+      case "nothing": return `${head}nothing to discard`;
+      case "no-render": return `${head}not discarded: no render to put over it (see the warning)`;
+      case "hermes-home-moved": return `${head}not discarded: ${HOME_MOVED}`;
+    }
+  }).join("\n");
+}
+
+/** `skilletor detach`'s lines, one per copy; `nothing to detach` when no copy is left to name. */
+export function detachText(copies: DetachCopy[]): string {
+  if (copies.length === 0) return "nothing to detach";
+  return copies.map((c) => {
+    const k = parseLockKey(c.key);
+    const head = `${c.key} (${c.scope} scope): `;
+    switch (c.outcome) {
+      case "detached":
+        return `${head}detached — your own copy now, without updates; ` +
+          `${choiceCommand("discard", { type: k.type, name: keyToTypeName(c.key).name, target: k.harness! }, c.scope)} takes it back`;
+      case "released": return `${head}detached — no longer declared, so the lock lets go of it; its files stay`;
+      case "already": return `${head}already detached`;
+      case "not-installed": return `${head}not installed, nothing to detach`;
+      case "section": return `${head}not detached: a Codex rule is a section of the rules file skilletor assembles`;
+      case "plugin": return `${head}not detached: a plugin skill is a file of the repository`;
+      case "hermes-home-moved": return `${head}not detached: ${HOME_MOVED}`;
+    }
+  }).join("\n");
 }

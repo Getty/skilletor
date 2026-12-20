@@ -10,6 +10,13 @@ Commands:
   status                Show declared vs. installed items
   diff <[type:]name>    Show the local edits of an item: its render against
                         its files on disk (nothing if it has none)
+  discard <[type:]name> Put the render over each copy of an item held for
+                        local edits, or detached: reinstalls a missing one,
+                        removes one no longer declared; files the render
+                        lacks stay ("nothing to discard" if none)
+  detach <[type:]name>  Make each installed copy of an item your own: its
+                        files stay, skilletor no longer updates or removes
+                        them (discard takes a copy back)
   add [name] <spec>     Add and trust a source, then sync
   source list           List declared sources
   source remove <name>  Remove a source, then sync
@@ -27,7 +34,9 @@ Commands:
 
 Options:
   --scope <s>           user | project | all (default: all; sync, check,
-                        status, diff)
+                        status, diff, discard, detach)
+  --target <t>          claude | codex | hermes: only that target's copy
+                        (discard, detach)
   --project             Edit the project config instead of the user config
                         (add, install, uninstall, source remove)
   --path <dir>          add: offer only the skills beneath <dir> of the
@@ -35,7 +44,8 @@ Options:
   --json                Machine-readable output
                         (sync, check, status, source list, available)
   --force               sync: overwrite conflicting files with the render,
-                        and held items' edited or deleted files too;
+                        and held items' edited or deleted files too (not a
+                        detached copy's);
                         source remove: remove even if items are installed
   --project-dir <dir>   Project root (default: git top level of cwd, else cwd)
   -h, --help            Show this help (anywhere; nothing else runs)

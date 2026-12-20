@@ -10768,6 +10768,8 @@ function serializeLock(lock) {
       out[key].via = [...entry.via];
     if (entry.partial)
       out[key].partial = true;
+    if (entry.detached)
+      out[key].detached = true;
   }
   return JSON.stringify(out, null, 2) + `
 `;
@@ -10840,7 +10842,8 @@ function applyPlan(plan, opts, lockPath, oldLock, landed) {
   const planned = new Set(plan.map((i) => i.key));
   const keep = new Set(opts.keep ?? []);
   const keeps = (key) => !opts.force && (opts.keepLocalEdits?.(key) ?? false);
-  const editsOf = (key, entry) => keeps(key) && entry && !entry.skipped && !entry.block && !entry.partial ? localEdits(key, rootFor(key), entry) : [];
+  const detached = (key) => Boolean(oldLock[key]?.detached) && !(opts.reattach?.(key) ?? false);
+  const editsOf = (key, entry) => keeps(key) && entry && !entry.skipped && !entry.block && !entry.partial && !entry.detached ? localEdits(key, rootFor(key), entry) : [];
   const heldGone = new Map;
   for (const key of Object.keys(oldLock)) {
     if (planned.has(key) || keep.has(key))
@@ -10856,6 +10859,11 @@ function applyPlan(plan, opts, lockPath, oldLock, landed) {
   for (const it of plan) {
     if (!NAME_RE.test(it.name))
       throw new ApplyError(`invalid item name: ${it.name}`);
+    if (detached(it.key)) {
+      newLock[it.key] = oldLock[it.key];
+      res.unchanged.push(it.key);
+      continue;
+    }
     if (it.inBlock) {
       recordBlockItem(it, oldLock[it.key], newLock, res);
       continue;
@@ -10876,7 +10884,7 @@ function applyPlan(plan, opts, lockPath, oldLock, landed) {
       newLock[it.key] = withVia({ source: it.source, version: it.version, files: {}, skipped: it.skipped }, it);
       continue;
     }
-    const existing = oldLock[it.key]?.skipped ? undefined : oldLock[it.key];
+    const existing = oldLock[it.key]?.skipped || oldLock[it.key]?.detached ? undefined : oldLock[it.key];
     const holders = [existing?.files ?? {}, ...leaving.filter((key) => rootFor(key) === root).map((key) => oldLock[key].files)];
     const lockedHash = (rel) => existing?.files[rel] ?? held(root, rel, holders);
     const owned = (rel) => lockedHash(rel) !== undefined;
@@ -11025,6 +11033,8 @@ function applyPlan(plan, opts, lockPath, oldLock, landed) {
       newLock[key] = oldLock[key];
       continue;
     }
+    if (oldLock[key].detached)
+      continue;
     const edits = heldGone.get(key);
     if (edits) {
       res.held.push(heldItem(key, oldLock[key], edits, false, "undeclared"));
@@ -11057,10 +11067,11 @@ function writeSalvageLock(lockPath, oldLock, landed) {
   } catch {}
 }
 function partialEntry(item, prev, files) {
-  const base = prev?.skipped ? undefined : prev;
+  const base = prev?.skipped || prev?.detached ? undefined : prev;
   return withVia({ source: item.source, version: item.version, files: { ...base?.files, ...files }, partial: true }, item);
 }
 var TRANSIENT_DIRS = new Set([".venv", "venv", "env", ".env", "node_modules", "__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".git"]);
+var DESKTOP_FILES = new Set([".ds_store", "thumbs.db", "desktop.ini"]);
 function localEdits(key, root, entry) {
   const own = ownPath(key);
   const found = new Map;
@@ -11086,7 +11097,7 @@ function localEdits(key, root, entry) {
       if (st?.isDirectory()) {
         if (!TRANSIENT_DIRS.has(name))
           walk(rel);
-      } else if (st && entry.files[rel] === undefined && !found.has(rel)) {
+      } else if (st && entry.files[rel] === undefined && !found.has(rel) && !DESKTOP_FILES.has(name.toLowerCase())) {
         found.set(rel, "added");
       }
     }
@@ -11097,6 +11108,24 @@ function localEdits(key, root, entry) {
 }
 function heldEdits(key, root, entry, output) {
   return localEdits(key, root, entry).filter((e) => !renderHas(root, e, output));
+}
+function wouldHold(key, root, entry, output) {
+  if (entry.skipped || entry.block || entry.detached)
+    return [];
+  if (entry.partial) {
+    const raced = [];
+    for (const [rel, buf] of output ?? []) {
+      const locked = entry.files[rel];
+      if (locked === undefined || inspect(root, rel, ownPath(key)).kind !== "file")
+        continue;
+      const disk = hashBuffer(readFileSync9(safeJoin(root, rel)));
+      if (disk !== locked && disk !== hashBuffer(buf))
+        raced.push({ path: rel, change: "modified" });
+    }
+    return raced;
+  }
+  const edits = output ? heldEdits(key, root, entry, output) : localEdits(key, root, entry);
+  return holds(edits) ? edits : [];
 }
 function renderVsDisk(key, root, entry, output) {
   const paths = new Set([...output.keys(), ...Object.keys(entry.files), ...localEdits(key, root, entry).map((e) => e.path)]);
@@ -12144,23 +12173,28 @@ function isNotable(s) {
 function diffOperand(it) {
   return it.type === "skill" ? it.name : `${it.type}:${it.name}`;
 }
+function choiceCommand(verb, it, scope) {
+  return `skilletor ${verb} ${diffOperand(it)} --target ${it.target} --scope ${scope}`;
+}
 function heldPaths(h) {
   const paths = h.paths.map((p) => `${p.path} ${p.change}`).join(", ");
   return h.missing ? `missing (${paths})` : paths;
 }
-function forceAlso(h) {
-  return `(it also overwrites every other conflict${h.some((x) => x.paths.some((p) => p.change === "added")) ? "; files the render lacks stay" : ""})`;
+function lacksStay(h) {
+  return h.paths.some((p) => p.change === "added") ? " (files the render lacks stay)" : "";
 }
-function heldText(h) {
-  const force = `skilletor sync --force ${forceAlso([h])}`;
+function heldText(h, scope) {
+  const discard = choiceCommand("discard", h, scope);
+  const detach = choiceCommand("detach", h, scope);
   if (h.removal) {
     const why = h.removal === "undeclared" ? "no longer declared" : "renders empty now";
-    return `${heldPaths(h)}; ${why} \u2014 not removed until you decide; if you choose to remove it with its edits: ${force}`;
+    return `${heldPaths(h)}; ${why} \u2014 not removed until you decide; to remove it with its edits: ${discard}${lacksStay(h)}; ` + `to keep it as your own copy: ${detach}`;
   }
   const moved = h.sourceMoved ? "the source changed too" : "the source is unchanged";
-  if (h.missing)
-    return `${heldPaths(h)}; ${moved} \u2014 not reinstalled until you decide; if you choose to reinstall it: ${force}`;
-  return `${heldPaths(h)}; ${moved} \u2014 ${h.sourceMoved ? "not updated" : "kept"} until you decide: skilletor diff ${diffOperand(h)} ` + `shows the edits; if you choose to discard them: ${force}`;
+  if (h.missing) {
+    return `${heldPaths(h)}; ${moved} \u2014 not reinstalled until you decide; to reinstall it: ${discard}; to keep it gone, without updates: ${detach}`;
+  }
+  return `${heldPaths(h)}; ${moved} \u2014 ${h.sourceMoved ? "not updated" : "kept"} until you decide: skilletor diff ${diffOperand(h)} ` + `shows the edits; to discard them: ${discard}${lacksStay(h)}; to keep them as your own copy, without updates: ${detach}`;
 }
 function hasNotable(r) {
   return Boolean(r.error) || r.scopes.some(isNotable);
@@ -12192,7 +12226,7 @@ function reportText(r) {
     for (const c of s.overwritten)
       lines.push(`  overwrote local change: ${c.path}`);
     for (const h of s.held ?? [])
-      lines.push(`  held (local edits): ${h.key} \u2014 ${heldText(h)}`);
+      lines.push(`  held (local edits): ${h.key} \u2014 ${heldText(h, s.scope)}`);
     for (const c of s.conflicts)
       lines.push(`  conflict: ${c.path} ${conflictHint(c)}`);
     for (const t of s.trustRequests)
@@ -12213,10 +12247,12 @@ function reportText(r) {
 }
 function heldContext(scope, h) {
   const mark = h.target !== "claude" ? ` (${h.target})` : "";
-  const state = h.removal ? `${h.removal === "undeclared" ? "no longer declared" : "renders empty now"}, so it is not removed` : h.missing ? `the source ${h.sourceMoved ? "changed too" : "is unchanged"}, so it is not reinstalled; if the user chooses, skilletor sync --force reinstalls it` : h.sourceMoved ? "the source changed too, so it gets no update" : "the source is unchanged";
+  const state = h.removal ? `${h.removal === "undeclared" ? "no longer declared" : "renders empty now"}, so it is not removed` : h.missing ? `the source ${h.sourceMoved ? "changed too" : "is unchanged"}, so it is not reinstalled` : h.sourceMoved ? "the source changed too, so it gets no update" : "the source is unchanged";
   const show = h.removal || h.missing ? "" : ` Show the edits: skilletor diff ${diffOperand(h)}.`;
-  const ledger = h.target === "hermes" ? ` Who made them and when: hermes curator ledger --skill ${h.name}` : "";
-  return `held (local edits) in ${scope} scope: ${h.type} ${h.name}@${h.source}${mark} \u2014 ${heldPaths(h)}; ${state}.${show}${ledger}`.replace(/\.$/, "");
+  const ledger = h.target === "hermes" ? ` Who made them and when: hermes curator ledger --skill ${h.name}.` : "";
+  const discard = h.removal ? `removes it with its edits${lacksStay(h)}` : h.missing ? "reinstalls it" : `puts the source's version over the edits${lacksStay(h)}`;
+  const detach = h.removal ? "keeps it as the user's own copy" : h.missing ? "keeps it gone, without updates" : "keeps them as the user's own copy, without updates";
+  return `held (local edits) in ${scope} scope: ${h.type} ${h.name}@${h.source}${mark} \u2014 ${heldPaths(h)}; ${state}.${show}${ledger} ` + `If the user chooses: ${choiceCommand("discard", h, scope)} ${discard}; ${choiceCommand("detach", h, scope)} ${detach}`;
 }
 function commitHint(file) {
   return `${file} updated \u2014 commit it`;
@@ -12304,10 +12340,67 @@ function reportHook(report, where) {
   for (const { scope, h } of held)
     ctx.push(`- ${heldContext(scope, h)}`);
   if (held.length) {
-    ctx.push("- skilletor keeps held items as they are, without updates, until the user decides. Tell the user about them and let " + "them decide; do not revert, merge or discard the edits yourself. If the user chooses to discard them: skilletor sync --force " + forceAlso(held.map((x) => x.h)));
+    ctx.push("- skilletor keeps held items as they are, without updates, until the user decides; doing nothing keeps them so. Tell the " + "user about them and let them decide: do not revert, merge or discard the edits yourself, and run skilletor discard or skilletor " + "detach only when the user chooses it.");
   }
   return { systemMessage, additionalContext: ctx.length ? ctx.map(displaySafe).join(`
 `) : undefined };
+}
+function copyFailed(c) {
+  return c.outcome === "no-render" || c.outcome === "hermes-home-moved";
+}
+var HOME_MOVED = "the Hermes home changed since the last sync (run skilletor sync first)";
+function discardText(copies) {
+  if (copies.length === 0)
+    return "nothing to discard";
+  return copies.map((c) => {
+    const it = { key: c.key, ...keyToTypeName(c.key), source: "" };
+    const kept = c.kept?.length ? `; files the render lacks stay: ${c.kept.join(", ")}` : "";
+    const head = `${c.key} (${c.scope} scope): `;
+    switch (c.outcome) {
+      case "discarded":
+        return `${head}local edits discarded, the render written over them (${activationOf(it, true)})${kept}`;
+      case "reinstalled":
+        return `${head}reinstalled (${activationOf(it, false)})${kept}`;
+      case "removed":
+        return `${head}removed with its local edits (${c.removal === "renders-empty" ? "renders empty now" : "no longer declared"})${kept}`;
+      case "reattached":
+        return `${head}back under skilletor, the render written over your copy (${activationOf(it, true)})${kept}`;
+      case "reattached-empty":
+        return `${head}back under skilletor; it renders empty now, so nothing was written and your files stay`;
+      case "nothing":
+        return `${head}nothing to discard`;
+      case "no-render":
+        return `${head}not discarded: no render to put over it (see the warning)`;
+      case "hermes-home-moved":
+        return `${head}not discarded: ${HOME_MOVED}`;
+    }
+  }).join(`
+`);
+}
+function detachText(copies) {
+  if (copies.length === 0)
+    return "nothing to detach";
+  return copies.map((c) => {
+    const k = parseLockKey(c.key);
+    const head = `${c.key} (${c.scope} scope): `;
+    switch (c.outcome) {
+      case "detached":
+        return `${head}detached \u2014 your own copy now, without updates; ` + `${choiceCommand("discard", { type: k.type, name: keyToTypeName(c.key).name, target: k.harness }, c.scope)} takes it back`;
+      case "released":
+        return `${head}detached \u2014 no longer declared, so the lock lets go of it; its files stay`;
+      case "already":
+        return `${head}already detached`;
+      case "not-installed":
+        return `${head}not installed, nothing to detach`;
+      case "section":
+        return `${head}not detached: a Codex rule is a section of the rules file skilletor assembles`;
+      case "plugin":
+        return `${head}not detached: a plugin skill is a file of the repository`;
+      case "hermes-home-moved":
+        return `${head}not detached: ${HOME_MOVED}`;
+    }
+  }).join(`
+`);
 }
 
 // src/engine.ts
@@ -13189,13 +13282,14 @@ function heldOf(ctx, scope, scopeCfg, lock) {
   const extraFiles = [];
   for (const [key, entry] of Object.entries(lock)) {
     const h = parseLockKey(key).harness;
-    if (isPluginKey(key) || h === undefined || !keeps.includes(h) || entry.skipped || entry.block || entry.partial)
+    if (isPluginKey(key) || h === undefined || !keeps.includes(h) || entry.skipped || entry.block || entry.partial || entry.detached)
       continue;
     const root = rootOfKey(rc, key) ?? targetDir;
     const edits = localEdits(key, root, entry);
-    if (holds(edits))
-      held.push({ key, paths: edits.map((e) => ({ path: shownPath(base, targetDir, root, e.path), change: e.change })) });
-    else if (edits.length > 0)
+    const missing = edits.length > 0 && Object.keys(entry.files).every((f) => edits.some((e) => e.path === f && e.change === "deleted"));
+    if (holds(edits)) {
+      held.push({ key, ...missing ? { missing: true } : {}, paths: edits.map((e) => ({ path: shownPath(base, targetDir, root, e.path), change: e.change })) });
+    } else if (edits.length > 0)
       extraFiles.push({ key, paths: edits.map((e) => shownPath(base, targetDir, root, e.path)) });
   }
   return { ...held.length ? { held } : {}, ...extraFiles.length ? { extraFiles } : {} };
@@ -13481,7 +13575,7 @@ async function diffItems(given, want, opts = {}) {
       const base = baseOf(ctx, scope);
       for (const key of [...keys].sort()) {
         const entry = p.oldLock[key];
-        if (!entry || entry.skipped || entry.block || entry.partial || !p.keepsEdits(key))
+        if (!entry || entry.skipped || entry.block || entry.detached || !p.keepsEdits(key))
           continue;
         const root = p.rootOf(key);
         const it = planned.get(key);
@@ -13510,6 +13604,202 @@ async function diffItems(given, want, opts = {}) {
 }
 function itemNameOf(k) {
   return k.type === "skill" ? k.name : k.name.replace(/\.md$/, "");
+}
+function itemScopes(config, targets, scope) {
+  const sel = scope ?? "all";
+  const out = [];
+  if (sel === "user" || sel === "all")
+    out.push(["user", config.user]);
+  if ((sel === "project" || sel === "all") && config.project && !targets.projectUnresolved)
+    out.push(["project", config.project]);
+  return out;
+}
+function hermesHomeMoved(ctx, targets, scope, key) {
+  return scope === "user" && parseLockKey(key).harness === "hermes" && targets.user.includes("hermes") && !samePath(hermesHomeOf(ctx), recordedHermesHome(ctx));
+}
+async function discardItems(given, want, opts = {}) {
+  return withSyncLock(given, async (state) => {
+    const ctx = scoped(given);
+    const loaded = loadWithTargets(ctx, opts.scope !== "user");
+    if ("error" in loaded)
+      return { copies: [], warnings: [], error: loaded.error };
+    const { config, targets } = loaded;
+    const resolveSource = runResolver(cacheRootOf(ctx), ctx.timeoutMs);
+    const out = { copies: [], warnings: [] };
+    const matches = itemMatcher(want);
+    let known = false;
+    for (const [scope, scopeCfg] of itemScopes(config, targets, opts.scope)) {
+      let p;
+      const rep = await syncScopeRun(ctx, config, scopeCfg, scope, targets[scope], {}, state, resolveSource, [], undefined, (x) => {
+        p = x;
+      });
+      out.warnings.push(...rep.warnings);
+      if (!p)
+        continue;
+      const pv = p;
+      const { keys, declared } = itemKeys(pv, matches);
+      if (keys.length > 0 || declared)
+        known = true;
+      const planned = new Map(pv.plan.map((it) => [it.key, it]));
+      const targetDir = targetDirOf(ctx, scope);
+      const base = baseOf(ctx, scope);
+      const take = new Set;
+      const copies = [];
+      for (const key of keys) {
+        if (opts.target !== undefined && parseLockKey(key).harness !== opts.target)
+          continue;
+        const entry = pv.oldLock[key];
+        const it = planned.get(key);
+        const kept = pv.keep.includes(key);
+        const copy = { key, scope, outcome: "nothing" };
+        copies.push(copy);
+        if (!entry)
+          continue;
+        const root = pv.rootOf(key);
+        let edits = [];
+        if (!entry.detached) {
+          if (!pv.keepsEdits(key))
+            continue;
+          if (kept) {
+            if (!entry.partial && holds(localEdits(key, root, entry)))
+              copy.outcome = "no-render";
+            continue;
+          }
+          edits = wouldHold(key, root, entry, it && !it.skipped ? it.output : undefined);
+          if (edits.length === 0)
+            continue;
+        } else if (!it) {
+          if (kept)
+            copy.outcome = "no-render";
+          continue;
+        }
+        if (hermesHomeMoved(ctx, targets, scope, key)) {
+          copy.outcome = "hermes-home-moved";
+          continue;
+        }
+        const output = it && !it.skipped ? it.output : new Map;
+        if (entry.detached)
+          copy.outcome = it?.skipped ? "reattached-empty" : "reattached";
+        else if (!it || it.skipped) {
+          copy.outcome = "removed";
+          copy.removal = it ? "renders-empty" : "undeclared";
+        } else {
+          const files = Object.keys(entry.files);
+          const gone = new Set(edits.filter((e) => e.change === "deleted").map((e) => e.path));
+          copy.outcome = files.length > 0 && files.every((f) => gone.has(f)) ? "reinstalled" : "discarded";
+        }
+        const lacks = localEdits(key, root, entry.detached ? { ...entry, files: {} } : entry).filter((e) => e.change === "added" && !output.has(e.path)).map((e) => shownPath(base, targetDir, root, e.path));
+        if (lacks.length > 0 && copy.outcome !== "reattached-empty")
+          copy.kept = lacks;
+        take.add(key);
+      }
+      out.copies.push(...copies);
+      if (take.size === 0)
+        continue;
+      const result = apply(pv.plan.filter((it) => take.has(it.key)), {
+        targetDir,
+        force: true,
+        keep: Object.keys(pv.oldLock).filter((key) => !take.has(key)),
+        rootOf: pv.rootOf,
+        reattach: (key) => take.has(key)
+      });
+      for (const c of result.conflicts) {
+        out.warnings.push(`${c.key} (${scope} scope): ${c.path} is not a file and was left as it is: the render's file was not written there`);
+      }
+      const lockPath = join15(targetDir, "skilletor.lock.json");
+      const marks = state.held(lockPath);
+      for (const key of take)
+        delete marks[key];
+      state.putHeld(lockPath, marks);
+    }
+    if (!known)
+      out.unknown = true;
+    return out;
+  });
+}
+async function detachItems(given, want, opts = {}) {
+  return withSyncLock(given, async (state) => {
+    const ctx = scoped(given);
+    const loaded = loadWithTargets(ctx, opts.scope !== "user");
+    if ("error" in loaded)
+      return { copies: [], warnings: [], error: loaded.error };
+    const { config, targets } = loaded;
+    const out = { copies: [], warnings: [] };
+    const matches = itemMatcher(want);
+    let known = false;
+    for (const [scope, scopeCfg] of itemScopes(config, targets, opts.scope)) {
+      const lockPath = join15(targetDirOf(ctx, scope), "skilletor.lock.json");
+      const lock = readLock(lockPath);
+      const active = targets[scope];
+      const explicit = scopeCfg.install.filter((i) => matches(i.type, i.name));
+      const rows = new Set(explicit.flatMap((i) => i.into === "plugin" ? [pluginKey(i.target)] : receivers(active, i.type, scope).map((h) => lockKey(h, i.target))));
+      const keys = new Set(rows);
+      for (const key of Object.keys(lock)) {
+        const k = parseLockKey(key);
+        if (matches(k.type, itemNameOf(k)))
+          keys.add(key);
+      }
+      if (keys.size > 0 || explicit.length > 0)
+        known = true;
+      let changed = false;
+      const marks = state.held(lockPath);
+      for (const key of [...keys].sort()) {
+        const k = parseLockKey(key);
+        if (opts.target !== undefined && k.harness !== opts.target)
+          continue;
+        const entry = lock[key];
+        const copy = { key, scope, outcome: "detached" };
+        out.copies.push(copy);
+        if (isPluginKey(key))
+          copy.outcome = "plugin";
+        else if (!entry || entry.skipped)
+          copy.outcome = "not-installed";
+        else if (entry.block)
+          copy.outcome = "section";
+        else if (entry.detached)
+          copy.outcome = "already";
+        else if (hermesHomeMoved(ctx, targets, scope, key))
+          copy.outcome = "hermes-home-moved";
+        else {
+          const declared = rows.has(key) || k.harness !== undefined && active.includes(k.harness) && coverOf(scopeCfg, k, entry).length > 0;
+          if (declared) {
+            const next = { source: entry.source, version: entry.version, files: {}, detached: true };
+            if (entry.via)
+              next.via = entry.via;
+            lock[key] = next;
+          } else {
+            delete lock[key];
+            copy.outcome = "released";
+          }
+          delete marks[key];
+          changed = true;
+        }
+      }
+      if (changed) {
+        writeLock(lockPath, lock);
+        state.putHeld(lockPath, marks);
+      }
+    }
+    if (!known)
+      out.unknown = true;
+    return out;
+  });
+}
+function itemMatcher(want) {
+  const name = nameKey(want.name);
+  return (type, n) => (want.type === undefined || want.type === type) && nameKey(n) === name;
+}
+function itemKeys(p, matches) {
+  const keys = new Set;
+  for (const it of p.plan)
+    if (matches(it.type, it.name))
+      keys.add(it.key);
+  for (const key of Object.keys(p.oldLock)) {
+    const k = parseLockKey(key);
+    if (matches(k.type, itemNameOf(k)))
+      keys.add(key);
+  }
+  return { keys: [...keys].sort(), declared: p.explicit.some((i) => matches(i.type, i.name)) };
 }
 function fileDiff(rel, render, disk) {
   const from = render === undefined ? "/dev/null" : `a/${rel}`;
@@ -13727,8 +14017,14 @@ function moveHermesHome(ctx, state, targetDir, rc, harnesses, warnings, keepEdit
         delete left[key];
       writeLock(lockPath, left);
     }
-    const removed = moved.length - edited.length;
-    warnings.push(`Hermes home changed from ${previous} to ${current}: ` + (removed > 0 ? `${removed} item(s) removed from the old home` : "") + (removed > 0 && edited.length > 0 ? ", " : "") + (edited.length > 0 ? `${edited.length} item(s) with local edits left there as they are (${edited.join(", ")})` : "") + "; what is declared installs anew under the new one");
+    const detached = moved.filter((key) => lock[key].detached).length;
+    const removed = moved.length - edited.length - detached;
+    const parts = [
+      ...removed > 0 ? [`${removed} item(s) removed from the old home`] : [],
+      ...edited.length > 0 ? [`${edited.length} item(s) with local edits left there as they are (${edited.join(", ")})`] : [],
+      ...detached > 0 ? [`${detached} detached item(s) left there as they are`] : []
+    ];
+    warnings.push(`Hermes home changed from ${previous} to ${current}: ${parts.join(", ")}; what is declared installs anew under the new one`);
   }
   state.putHermesHome(samePath(current, hermesDefaultOf(ctx)) ? undefined : current);
 }
@@ -13844,7 +14140,8 @@ function status(given, opts = {}) {
     const declaredKeys = new Set(rows.map((r) => r.key));
     const sourceVersions = {};
     for (const entry of Object.values(lock))
-      sourceVersions[entry.source] = entry.version;
+      if (!entry.detached)
+        sourceVersions[entry.source] = entry.version;
     const trustRequests = [];
     const sources = sourcesOf(config, scope);
     for (const name of scopeSources(scopeCfg)) {
@@ -13860,10 +14157,12 @@ function status(given, opts = {}) {
       const d = {
         key: i.key,
         source: i.source,
-        installed: entry !== undefined && !entry.skipped
+        installed: entry !== undefined && !entry.skipped && !entry.detached
       };
       if (entry?.skipped)
         d.skipped = entry.skipped;
+      if (entry?.detached)
+        d.detached = true;
       if (entry?.partial)
         d.partial = true;
       return d;
@@ -13883,6 +14182,10 @@ function status(given, opts = {}) {
       const label = "pattern" in first ? first.raw : bundleLabel(first);
       if (entry.skipped) {
         declared.push({ key, source: entry.source, installed: false, via: label, skipped: entry.skipped });
+        continue;
+      }
+      if (entry.detached) {
+        declared.push({ key, source: entry.source, installed: false, via: label, detached: true });
         continue;
       }
       const d = { key, source: entry.source, installed: true, via: label };
@@ -14931,6 +15234,13 @@ Commands:
   status                Show declared vs. installed items
   diff <[type:]name>    Show the local edits of an item: its render against
                         its files on disk (nothing if it has none)
+  discard <[type:]name> Put the render over each copy of an item held for
+                        local edits, or detached: reinstalls a missing one,
+                        removes one no longer declared; files the render
+                        lacks stay ("nothing to discard" if none)
+  detach <[type:]name>  Make each installed copy of an item your own: its
+                        files stay, skilletor no longer updates or removes
+                        them (discard takes a copy back)
   add [name] <spec>     Add and trust a source, then sync
   source list           List declared sources
   source remove <name>  Remove a source, then sync
@@ -14948,7 +15258,9 @@ Commands:
 
 Options:
   --scope <s>           user | project | all (default: all; sync, check,
-                        status, diff)
+                        status, diff, discard, detach)
+  --target <t>          claude | codex | hermes: only that target's copy
+                        (discard, detach)
   --project             Edit the project config instead of the user config
                         (add, install, uninstall, source remove)
   --path <dir>          add: offer only the skills beneath <dir> of the
@@ -14956,7 +15268,8 @@ Options:
   --json                Machine-readable output
                         (sync, check, status, source list, available)
   --force               sync: overwrite conflicting files with the render,
-                        and held items' edited or deleted files too;
+                        and held items' edited or deleted files too (not a
+                        detached copy's);
                         source remove: remove even if items are installed
   --project-dir <dir>   Project root (default: git top level of cwd, else cwd)
   -h, --help            Show this help (anywhere; nothing else runs)
@@ -14970,6 +15283,8 @@ var ACCEPTED = {
   check: ["--scope", "--json"],
   status: ["--scope", "--json"],
   diff: ["--scope"],
+  discard: ["--scope", "--target"],
+  detach: ["--scope", "--target"],
   add: ["--project", "--path"],
   "source list": ["--json"],
   "source remove": ["--project", "--force"],
@@ -15009,6 +15324,8 @@ function parseFlags(args) {
       flags.scope = value("--scope", "a value (user, project or all)") ?? flags.scope;
     else if (a === "--project-dir" || a.startsWith("--project-dir="))
       flags.projectDir = value("--project-dir", "a directory") ?? flags.projectDir;
+    else if (a === "--target" || a.startsWith("--target="))
+      flags.target = value("--target", "a value (claude, codex or hermes)") ?? flags.target;
     else if (a === "--path" || a.startsWith("--path=")) {
       const dir = value("--path", "a directory");
       if (dir !== undefined)
@@ -15023,6 +15340,8 @@ var OPERANDS = {
   check: { min: 0, max: 0 },
   status: { min: 0, max: 0 },
   diff: { min: 1, max: 1, missing: "diff needs an item ([type:]name)", named: true },
+  discard: { min: 1, max: 1, missing: "discard needs an item ([type:]name)", named: true },
+  detach: { min: 1, max: 1, missing: "detach needs an item ([type:]name)", named: true },
   add: { min: 1, max: 2, missing: "add needs a source spec" },
   "source list": { min: 0, max: 0 },
   "source remove": { min: 1, max: 1, missing: "source remove needs a name", named: true },
@@ -15041,6 +15360,9 @@ function usageError(cmd, flags) {
     return flags.problem;
   if (!["user", "project", "all"].includes(flags.scope))
     return `invalid --scope: ${flags.scope}`;
+  if (flags.target !== undefined && !HARNESSES.includes(flags.target)) {
+    return `invalid --target: ${flags.target} (claude, codex or hermes)`;
+  }
   const key = cmd === "source" ? `source ${flags.rest[0]}` : cmd;
   if (!Object.hasOwn(OPERANDS, key))
     return;
@@ -15093,12 +15415,15 @@ function statusText(report) {
   for (const s of report.scopes) {
     const claudeOnly = s.targets.length === 1 && s.targets[0] === "claude";
     lines.push(claudeOnly ? `${s.scope} scope:` : `${s.scope} scope (${s.targets.join(", ") || "no targets"}):`);
-    const held = new Map((s.held ?? []).map((h) => [h.key, `held (local edits): ${h.paths.map((p) => `${p.path} ${p.change}`).join(", ")}`]));
+    const held = new Map((s.held ?? []).map((h) => {
+      const paths = h.paths.map((p) => `${p.path} ${p.change}`).join(", ");
+      return [h.key, `held (local edits): ${h.missing ? `missing (${paths})` : paths}`];
+    }));
     for (const x of s.extraFiles ?? [])
       held.set(x.key, `local edits, not held: ${x.paths.map((p) => `${p} added`).join(", ")}`);
     for (const d of s.declared) {
-      const mark = d.installed ? "\u2713" : d.skipped ? "-" : "\xB7";
-      const note = (d.skipped ? " (skipped: renders empty)" : "") + (d.partial ? " (partial: the last sync stopped midway)" : "") + (d.skillsMissing ? ` (skills not installed: ${d.skillsMissing.join(", ")})` : "") + (held.has(d.key) ? ` (${held.get(d.key)})` : "");
+      const mark = d.installed ? "\u2713" : d.skipped || d.detached ? "-" : "\xB7";
+      const note = (d.skipped ? " (skipped: renders empty)" : "") + (d.detached ? " (detached: your own copy, without updates)" : "") + (d.partial ? " (partial: the last sync stopped midway)" : "") + (d.skillsMissing ? ` (skills not installed: ${d.skillsMissing.join(", ")})` : "") + (held.has(d.key) ? ` (${held.get(d.key)})` : "");
       lines.push(`  ${mark} ${d.key} @${d.source}${d.via ? ` via ${d.via}` : ""}${note}`);
     }
     for (const w of s.wildcards) {
@@ -15119,16 +15444,16 @@ function statusText(report) {
   return lines.map(displaySafe).join(`
 `);
 }
-function itemOperand(operand) {
+function itemOperand(cmd, operand) {
   const colon = operand.indexOf(":");
   if (colon === -1)
     return { name: operand };
   const type = operand.slice(0, colon);
   const name = operand.slice(colon + 1);
   if (!ITEM_TYPES.includes(type))
-    return { error: `diff: unknown item type ${type} in ${operand} (skill, agent or rule)` };
+    return { error: `${cmd}: unknown item type ${type} in ${operand} (skill, agent or rule)` };
   if (name === "")
-    return { error: "diff needs an item ([type:]name)" };
+    return { error: `${cmd} needs an item ([type:]name)` };
   return { type, name };
 }
 function printLines(stream, lines) {
@@ -15211,7 +15536,7 @@ async function run(argv) {
         return 0;
       }
       case "diff": {
-        const item = itemOperand(flags.rest[0]);
+        const item = itemOperand(cmd, flags.rest[0]);
         if ("error" in item) {
           printLines(process.stderr, [`skilletor: ${item.error}`]);
           return 2;
@@ -15229,6 +15554,27 @@ async function run(argv) {
           printText(process.stdout, r.items.map((i) => i.diff).join(`
 `).replace(/\n$/, ""));
         return 0;
+      }
+      case "discard":
+      case "detach": {
+        const item = itemOperand(cmd, flags.rest[0]);
+        if ("error" in item) {
+          printLines(process.stderr, [`skilletor: ${item.error}`]);
+          return 2;
+        }
+        const opts = { scope: flags.scope, target: flags.target };
+        const discard = cmd === "discard" ? await discardItems(ctx, item, opts) : undefined;
+        const r = discard ?? await detachItems(ctx, item, opts);
+        if (r.error)
+          return configFailed(`skilletor: config error \u2014 ${r.error}`);
+        for (const w of r.warnings)
+          printLines(process.stderr, [`skilletor: warning: ${w}`]);
+        if (r.unknown) {
+          printLines(process.stderr, [`skilletor: no item ${flags.rest[0]} is declared or installed${flags.scope === "all" ? "" : ` in the ${flags.scope} scope`}`]);
+          return 2;
+        }
+        printText(process.stdout, discard ? discardText(discard.copies) : detachText(r.copies));
+        return r.copies.some(copyFailed) ? 1 : 0;
       }
       case "add": {
         const name = flags.rest.length >= 2 ? flags.rest[0] : undefined;

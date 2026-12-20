@@ -27,7 +27,8 @@ named overwrite and report `overwritten` as before.
 
 - **Added files hold nothing.** A file the lock does not know in a skill's directory (`.venv`,
   `venv`, `env`, `.env`, `node_modules`, `__pycache__`, `.pytest_cache`, `.mypy_cache`,
-  `.ruff_cache`, `.git` aside) is shown as `added`: the item updates beside it and no sync,
+  `.ruff_cache`, `.git` aside; `.DS_Store`, `Thumbs.db`, `desktop.ini` in any spelling are never
+  edits) is shown as `added`: the item updates beside it and no sync,
   `--force` included, deletes it. One at a path the new render has is taken into the lock
   (`adopted`) when its bytes are the render's, else it is a conflict (above).
 - **An edit landing while the sync writes** the item holds it there: no further file of it is
@@ -35,36 +36,88 @@ named overwrite and report `overwritten` as before.
   until the user decides.
 
 ```
-held (local edits): hermes:skills/greet — .hermes/skills/greet/SKILL.md modified, .hermes/skills/greet/notes.md added; the source changed too — not updated until you decide: skilletor diff greet shows the edits; if you choose to discard them: skilletor sync --force (it also overwrites every other conflict; files the render lacks stay)
+held (local edits): hermes:skills/greet — .hermes/skills/greet/SKILL.md modified, .hermes/skills/greet/notes.md added; the source changed too — not updated until you decide: skilletor diff greet shows the edits; to discard them: skilletor discard greet --target hermes --scope user (files the render lacks stay); to keep them as your own copy, without updates: skilletor detach greet --target hermes --scope user
 ```
 
 Instead of `the source changed too — not updated`: `the source is unchanged — kept`;
-`; files the render lacks stay` only when an `added` path is listed. A removal: `<key> — <paths>;
-no longer declared` (or `renders empty now`) `— not removed until you decide; if you choose to
-remove it with its edits: skilletor sync --force (…)`. A missing item: `<key> — missing (<path>
-deleted, …); the source is unchanged — not reinstalled until you decide; if you choose to
-reinstall it: skilletor sync --force (…)`. `--json`: `held: [{key, type, name, source, target,
-paths: [{path, change}], sourceMoved, removal?, missing?, announce?}]` (`removal`: `undeclared`
-| `renders-empty`; `missing`: `true`); a held item is also in `unchanged`.
+` (files the render lacks stay)` only when an `added` path is listed. A removal: `<key> — <paths>;
+no longer declared` (or `renders empty now`) `— not removed until you decide; to remove it with
+its edits: skilletor discard …; to keep it as your own copy: skilletor detach …`. A missing item:
+`<key> — missing (<path> deleted, …); the source is unchanged — not reinstalled until you
+decide; to reinstall it: skilletor discard …; to keep it gone, without updates: skilletor detach
+…`. `--json`: `held: [{key, type, name, source, target, paths: [{path, change}], sourceMoved,
+removal?, missing?, announce?}]` (`removal`: `undeclared` | `renders-empty`; `missing`: `true`);
+a held item is also in `unchanged`.
 
-- `status`: `✓ hermes:skills/greet @mine (held (local edits): <path> modified, …)`, an orphan
-  `(in lock, not declared; held (local edits): …)`; an item with added files only
+- `status`: `✓ hermes:skills/greet @mine (held (local edits): <path> modified, …)` — `(held
+  (local edits): missing (<path> deleted, …))` when every file is gone — an orphan `(in lock,
+  not declared; held (local edits): …)`; an item with added files only
   `✓ hermes:skills/bar @mine (local edits, not held: .hermes/skills/bar/notes.md added)`.
   `--json` per scope: `held: [{key, paths}]`, `extraFiles: [{key, paths}]` (`paths`: strings).
 - Hooks (Claude Code, Codex, Hermes) put a hold into the model's context once — first seen,
-  again when its source moves or it stops being declared — asking it to tell the user and let
-  them decide (`If the user chooses to discard them: skilletor sync --force …`); a Hermes skill
-  adds `hermes curator ledger --skill <name>` (who edited it, when).
-- `skilletor diff [type:]<name> [--scope user|project|all]`: per copy with local edits (held,
-  or with added files only) a unified diff, the render (`a/`) against the disk (`b/`), under
-  `# <key> (<scope> scope): …` — every path that differs. No local edits: no output, exit 0;
-  held without a render (undeclared, empty): a stderr warning, exit 0; a name no scope
-  declares or installs, or a type other than `skill`, `agent`, `rule`: exit 2. Writes nothing;
-  waits for the sync lock like a sync.
-- The user decides. Keep: carry the edits into the source, push, `sync` — an edit equal to
-  the render is no edit, so the item updates. Discard: `sync --force` overwrites changed
-  files, restores deleted ones (reinstalls a missing item), removes an undeclared one; files
-  the render lacks stay — and it **overwrites every other conflict too**.
+  again when its source moves or it stops being declared — with both commands for that copy
+  (`If the user chooses: skilletor discard <name> --target <t> --scope <s> …; skilletor detach
+  …`), asking the model to tell the user and run either only on the user's choice; a Hermes
+  skill adds `hermes curator ledger --skill <name>` (who edited it, when). Hooks never discard
+  or detach anything themselves.
+- `skilletor diff [type:]<name> [--scope user|project|all]`: per copy with local edits (held —
+  a copy a sync's write raced included — or with added files only) a unified diff, the render
+  (`a/`) against the disk (`b/`), under `# <key> (<scope> scope): …` — every path that differs.
+  No local edits: no output, exit 0; held without a render (undeclared, empty): a stderr
+  warning, exit 0; a name no scope declares or installs, or a type other than `skill`, `agent`,
+  `rule`: exit 2. Writes nothing; waits for the sync lock like a sync.
+- The user decides, per item; doing nothing keeps it held, without updates. Keep the edits and
+  the updates: carry the edits into the source, push, `sync` — an edit equal to the render is no
+  edit, so the item updates. Otherwise `discard` or `detach` (below). `sync --force` discards
+  held copies' edits too, but **overwrites every other conflict** with them; it leaves a
+  detached copy alone.
+
+## Discard or detach — the user's choice
+
+Run either only when the user chose it. Both take `[type:]<name>` (`skill:`, `agent:`, `rule:`
+when names clash), `--scope user|project|all`, `--target claude|codex|hermes` (one copy — the
+held line names that form) and `--project-dir`; both wait for the sync lock and print one line
+per copy, `<key> (<scope> scope): <outcome>`. A name no scope declares or installs, an unknown
+type or `--target`: exit 2.
+
+`skilletor discard <name>`: each copy a sync holds for its local edits (edited, missing, no
+longer declared, rendering empty, a write a sync's race left partial) and each detached copy
+gets what `sync --force` would make of it — only those copies; no other item, copy or conflict
+is touched. The hold ends.
+
+| Outcome line | When |
+|---|---|
+| `local edits discarded, the render written over them (…)` | edited copy |
+| `reinstalled (…)` | missing copy (an archived `skills/.archive/` copy stays where it is) |
+| `removed with its local edits (no longer declared)` / `(renders empty now)` | held copy the sync would have removed |
+| `back under skilletor, the render written over your copy (…)` | detached copy, still declared, rendering |
+| `back under skilletor; it renders empty now, so nothing was written and your files stay` | detached copy, declared but rendering empty: the lock keeps a skip entry, the files stay byte for byte |
+| `nothing to discard` | no local edits (also on a target `keepLocalEdits` does not name: a sync overwrites them anyway); the whole output when no copy is left to name |
+| `not discarded: no render to put over it (see the warning)` | its source cannot be read or rendered now — exit 1 |
+| `not discarded: the Hermes home changed since the last sync (run skilletor sync first)` | exit 1 |
+
+Files the render lacks stay and are named (`; files the render lacks stay: <paths>`), except
+on a copy that renders empty, whose files all stay.
+
+`skilletor detach <name>`: every installed copy (one per target; `--target` narrows it) keeps
+its files as they are; its lock entry becomes `{source, version, files: {}, detached: true}`
+(`via` kept). The config is not touched, no source is read; other targets' copies keep
+updating. From then on every sync (`--force` included), hook and `check` passes it by
+silently; `status` shows `- <key> @<source> (detached: your own copy, without updates)`
+(`--json`: `installed: false, detached: true`). Detached before an edit, a copy keeps that edit
+on any target, also one `keepLocalEdits` does not name.
+
+| Outcome line | When |
+|---|---|
+| `detached — your own copy now, without updates; skilletor discard <name> --target <t> --scope <s> takes it back` | installed copy |
+| `detached — no longer declared, so the lock lets go of it; its files stay` | copy no longer declared (a held one): its lock entry goes |
+| `already detached` | |
+| `not installed, nothing to detach` | declared, not installed here |
+| `not detached: a Codex rule is a section of the rules file skilletor assembles` / `…: a plugin skill is a file of the repository` | refused |
+| `not detached: the Hermes home changed since the last sync (run skilletor sync first)` | exit 1 |
+
+Back: `skilletor discard <name>` puts the render over a detached copy. An item the config stops
+declaring loses its mark silently; its files stay.
 
 ## Overlapping entries
 
@@ -85,7 +138,7 @@ landed while the sync wrote leaves a partial entry too, held (§ Held above).
 `check` writes nothing and exits 1 when a sync is due: a source moved, the config no longer
 matches the lock, vars changed, the last sync stopped midway (exit 2: a usage or config
 error). What the last sync could not install although its source was there counts once. An
-item the last sync held for its local edits never counts.
+item the last sync held for its local edits never counts, nor does a detached copy.
 
 ## What syncs on its own — the hooks
 

@@ -1,2 +1,2 @@
 skilletor: user scope
-  held (local edits): hermes:skills/greet — .hermes/skills/greet/SKILL.md modified, .hermes/skills/greet/notes.md added; the source changed too — not updated until you decide: skilletor diff greet shows the edits; if you choose to discard them: skilletor sync --force (it also overwrites every other conflict; files the render lacks stay)
+  held (local edits): hermes:skills/greet — .hermes/skills/greet/SKILL.md modified, .hermes/skills/greet/notes.md added; the source changed too — not updated until you decide: skilletor diff greet shows the edits; to discard them: skilletor discard greet --target hermes --scope user (files the render lacks stay); to keep them as your own copy, without updates: skilletor detach greet --target hermes --scope user

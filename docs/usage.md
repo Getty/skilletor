@@ -180,31 +180,56 @@ whole directory is gone (`missing`; Hermes' curator archives skills to `skills/.
 sync writes and deletes nothing of it and keeps its lock entry: no update while the source moves
 on, and no removal when the config stops declaring it. Edits that equal the new render are no
 edits, and the item updates. A file the lock does not know in a skill's directory (a virtual
-environment, `node_modules`, `__pycache__` and the like aside) is shown as `added` but holds
+environment, `node_modules`, `__pycache__`, `.DS_Store` and the like aside) is shown as `added` but holds
 nothing: the item updates beside it, and no sync deletes it. One at a path the new render has
 is taken over when its bytes are the render's, and is a conflict otherwise. Every sync says so:
 
 ```
 skilletor: user scope
-  held (local edits): hermes:skills/greet — .hermes/skills/greet/SKILL.md modified, .hermes/skills/greet/notes.md added; the source changed too — not updated until you decide: skilletor diff greet shows the edits; if you choose to discard them: skilletor sync --force (it also overwrites every other conflict; files the render lacks stay)
+  held (local edits): hermes:skills/greet — .hermes/skills/greet/SKILL.md modified, .hermes/skills/greet/notes.md added; the source changed too — not updated until you decide: skilletor diff greet shows the edits; to discard them: skilletor discard greet --target hermes --scope user (files the render lacks stay); to keep them as your own copy, without updates: skilletor detach greet --target hermes --scope user
 ```
 
 `--json` has the same under `held` (target, item, paths, `sourceMoved`, `removal` for one no
 longer declared or rendering empty, `missing` for one whose every file is gone). `status` marks
-the item `(held (local edits): <paths>)`, and one it does not hold but with added files
+the item `(held (local edits): <paths>)` – `missing (<paths>)` for one whose every file is
+gone – and one it does not hold but with added files
 `(local edits, not held: <path> added)` (`--json`: `extraFiles`); `check` does not count a held
 item as a reason to sync. The hooks tell the model about a hold once,
 when they first see it, and again when its source moves – asking it to tell you and leave the
 decision to you; under Hermes they add `hermes curator ledger --skill <name>`, which says who
-changed the skill and when.
+changed the skill and when. They never discard or detach anything themselves.
 
 `skilletor diff <name>` (`skill:`, `agent:` or `rule:` in front when names clash, `--scope` to
 narrow) prints, for each copy with local edits, a unified diff of what the sync would write
 (`a/`) against the files on disk (`b/`); nothing for an item without local edits (exit 0), exit
-2 for a name no scope declares or installs. To keep the edits, carry them into the source. If
-you choose to discard them, `skilletor sync --force` overwrites the item's changed files with
-the render, restores its deleted ones (reinstalls a missing item) and removes an undeclared one;
-files the render lacks stay. It also overwrites every other conflict.
+2 for a name no scope declares or installs.
+
+Then you decide, per item – doing nothing keeps it held, without updates:
+
+- **`skilletor discard <name>`** pulls the source's state over the held copies: the render over
+  changed files, deleted ones restored (a missing item installed anew), an item no longer
+  declared removed with its edits. Files the render lacks stay, and are named. Only the held
+  copies of that item are written – no other item, no other conflict.
+- **`skilletor detach <name>`** makes the copies yours: their files stay as they are, and
+  skilletor no longer updates, holds or removes them – the lock keeps a file-less entry marked
+  `detached`, `status` shows `- <key> @<source> (detached: your own copy, without updates)`.
+  It acts on every installed copy of the item (the Claude Code and the Hermes one alike); a
+  copy detached before you edit it is safe on any target, also one without `keepLocalEdits`.
+  `skilletor discard <name>` takes it back; dropping the item from the config ends the mark,
+  the files stay.
+
+Both take `--target claude|codex|hermes` for one copy (the sync report names that form) and
+`--scope`, and print a line per copy:
+
+```
+$ skilletor discard greet
+hermes:skills/greet (user scope): local edits discarded, the render written over them (active from the next Hermes session); files the render lacks stay: .hermes/skills/greet/notes.md
+$ skilletor detach tidy
+hermes:skills/tidy (user scope): detached — your own copy now, without updates; skilletor discard tidy --target hermes --scope user takes it back
+```
+
+To keep edits and the updates both, carry them into the source. `skilletor sync --force` still
+overwrites held copies too, with every other conflict – but not a detached one.
 
 ### Shipping a rendered skill in your plugin: `"into": "plugin"`
 

@@ -12,8 +12,12 @@ skilletor install bundle:perl@shared      # a bundle; offers to add sources it n
 skilletor uninstall <item>... [--project] # [type:]name@source (no type: every list); wildcards, bundle: as written
 skilletor sync | check | status           # --scope user|project|all, --json, --project-dir <dir>
 skilletor sync --force                    # overwrite files reported as conflicts with the render,
-                                          # and held items' edited or deleted files too
+                                          # and held items' edited or deleted files too (not a detached copy's)
 skilletor diff [type:]<name> [--scope user|project|all]   # an edited item's render against its files on disk
+skilletor discard [type:]<name> [--scope user|project|all] [--target claude|codex|hermes]
+                                          # the render over each held or detached copy of the item
+skilletor detach [type:]<name> [--scope user|project|all] [--target claude|codex|hermes]
+                                          # each installed copy becomes yours: files stay, no updates
 skilletor trust <source>
 ```
 
@@ -34,9 +38,31 @@ while it reads the sources. `status --json` lists held items under `held` and it
 added files under `extraFiles`, a sync's `--json` held items under `held` with `target`, `paths`,
 `sourceMoved`, `removal`, `missing`, and `announce` on the first
 report of a hold or of its source moving (the one the hooks pass on); `check` does not count them.
+`discard` and `detach` act on every copy of the item in the scopes `--scope` names – one per
+target – or on the one `--target` names, under the sync lock, and print a line per copy:
+`<lock key> (<scope> scope): <what happened>`. `discard` gives each copy a sync holds for its
+local edits, and each detached copy, what `sync --force` would make of it, and only those
+copies: the render over an edited one (`local edits discarded`), a missing one installed anew
+(`reinstalled`), one no longer declared or rendering empty removed with its edits (`removed`),
+a detached one taken back (`back under skilletor` – while its item renders empty only a skip
+entry is written and all its files stay); files the render lacks stay and are named.
+The hold ends; no other item, copy or file is touched. A copy without local edits is `nothing to
+discard`, and so is the whole run when no copy is left to name. It reads the sources as a sync
+does; a copy whose source it cannot read, or a Hermes copy after the Hermes home changed (sync
+first), is not discarded – exit 1. `detach` keeps each installed copy's files as they are and
+turns its lock entry into one without files, marked `"detached": true` (source, version and `via`
+kept): no sync writes, deletes, holds or reports it again, `check` counts no drift for it, and
+`status` shows `- <key> @<source> (detached: your own copy, without updates)`
+(`--json`: `installed: false, detached: true`). An item the config stops declaring loses the mark
+silently, its files stay; one no longer declared when you detach it is let go of at once
+(`no longer declared`). The config is not touched, no source is read. `discard` takes a detached
+copy back. A name no scope declares or installs, or another type, is exit 2 for both, as for
+`diff`; a Codex rule (a section of the rules file) and a plugin skill (a file of the repository)
+are not detached.
 `--project-dir` goes with every command; any other option a command does not list is a
 usage error, and so are a value on `--json`, `--force` or `--project` (`--json=1`), a
-missing or empty value of `--scope`, `--project-dir` or `--path`, and an argument beyond
+missing or empty value of `--scope`, `--project-dir`, `--path` or `--target` (or one other
+than `claude`, `codex`, `hermes`), and an argument beyond
 those the command's line shows (`trust a b`): exit 2, one line on stderr, nothing runs.
 A config error (a config file load refuses, no harness detected) is exit 2 for every
 command, on stderr — with `--json` as a JSON object there whose `error` is the message

@@ -10,9 +10,9 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { isAbsolute, join, resolve } from "node:path";
 import { claudeConfigDirOf } from "./fsutil.ts";
-import { sync, check, diffItems, status, type EngineContext } from "./engine.ts";
-import { backendLabel, displaySafe, reportJson, reportText, type SyncReport } from "./report.ts";
-import { ConfigError, ITEM_TYPES, type ItemType } from "./config.ts";
+import { sync, check, detachItems, diffItems, discardItems, status, type DetachReport, type EngineContext } from "./engine.ts";
+import { backendLabel, copyFailed, detachText, discardText, displaySafe, reportJson, reportText, type SyncReport } from "./report.ts";
+import { ConfigError, HARNESSES, ITEM_TYPES, type Harness, type ItemType } from "./config.ts";
 import {
   cmdAdd, cmdAvailable, cmdInstall, cmdSourceList, cmdSourceRemove, cmdTrust, cmdUninstall, configPath, type Prompter,
 } from "./commands.ts";
@@ -36,6 +36,13 @@ Commands:
   status                Show declared vs. installed items
   diff <[type:]name>    Show the local edits of an item: its render against
                         its files on disk (nothing if it has none)
+  discard <[type:]name> Put the render over each copy of an item held for
+                        local edits, or detached: reinstalls a missing one,
+                        removes one no longer declared; files the render
+                        lacks stay ("nothing to discard" if none)
+  detach <[type:]name>  Make each installed copy of an item your own: its
+                        files stay, skilletor no longer updates or removes
+                        them (discard takes a copy back)
   add [name] <spec>     Add and trust a source, then sync
   source list           List declared sources
   source remove <name>  Remove a source, then sync
@@ -53,7 +60,9 @@ Commands:
 
 Options:
   --scope <s>           user | project | all (default: all; sync, check,
-                        status, diff)
+                        status, diff, discard, detach)
+  --target <t>          claude | codex | hermes: only that target's copy
+                        (discard, detach)
   --project             Edit the project config instead of the user config
                         (add, install, uninstall, source remove)
   --path <dir>          add: offer only the skills beneath <dir> of the
@@ -61,7 +70,8 @@ Options:
   --json                Machine-readable output
                         (sync, check, status, source list, available)
   --force               sync: overwrite conflicting files with the render,
-                        and held items' edited or deleted files too;
+                        and held items' edited or deleted files too (not a
+                        detached copy's);
                         source remove: remove even if items are installed
   --project-dir <dir>   Project root (default: git top level of cwd, else cwd)
   -h, --help            Show this help (anywhere; nothing else runs)
@@ -77,6 +87,8 @@ interface Flags {
   force: boolean;
   project: boolean;
   projectDir?: string;
+  /** `--target`: the one target whose copy discard or detach acts on (k311). */
+  target?: string;
   /** `--path` values in the order given. */
   paths: string[];
   /** The first option given a value it cannot take: `--json=1`, a missing or empty `--scope`. */
@@ -93,6 +105,8 @@ const ACCEPTED: Record<string, string[]> = {
   check: ["--scope", "--json"],
   status: ["--scope", "--json"],
   diff: ["--scope"],
+  discard: ["--scope", "--target"],
+  detach: ["--scope", "--target"],
   add: ["--project", "--path"],
   "source list": ["--json"],
   "source remove": ["--project", "--force"],
@@ -128,6 +142,7 @@ function parseFlags(args: string[]): Flags {
     else if (/^--(json|force|project)=/s.test(a)) flags.problem ??= `${a.replace(/=.*/s, "")} takes no value: ${a}`;
     else if (a === "--scope" || a.startsWith("--scope=")) flags.scope = (value("--scope", "a value (user, project or all)") ?? flags.scope) as Flags["scope"];
     else if (a === "--project-dir" || a.startsWith("--project-dir=")) flags.projectDir = value("--project-dir", "a directory") ?? flags.projectDir;
+    else if (a === "--target" || a.startsWith("--target=")) flags.target = value("--target", "a value (claude, codex or hermes)") ?? flags.target;
     else if (a === "--path" || a.startsWith("--path=")) {
       const dir = value("--path", "a directory");
       if (dir !== undefined) flags.paths.push(dir);
@@ -144,6 +159,8 @@ const OPERANDS: Record<string, { min: number; max: number; missing?: string; nam
   check: { min: 0, max: 0 },
   status: { min: 0, max: 0 },
   diff: { min: 1, max: 1, missing: "diff needs an item ([type:]name)", named: true },
+  discard: { min: 1, max: 1, missing: "discard needs an item ([type:]name)", named: true },
+  detach: { min: 1, max: 1, missing: "detach needs an item ([type:]name)", named: true },
   add: { min: 1, max: 2, missing: "add needs a source spec" },
   "source list": { min: 0, max: 0 },
   "source remove": { min: 1, max: 1, missing: "source remove needs a name", named: true },
@@ -165,6 +182,9 @@ function usageError(cmd: string, flags: Flags): string | undefined {
   }
   if (flags.problem !== undefined) return flags.problem;
   if (!["user", "project", "all"].includes(flags.scope)) return `invalid --scope: ${flags.scope}`;
+  if (flags.target !== undefined && !(HARNESSES as readonly string[]).includes(flags.target)) {
+    return `invalid --target: ${flags.target} (claude, codex or hermes)`;
+  }
   const key = cmd === "source" ? `source ${flags.rest[0]}` : cmd;
   if (!Object.hasOwn(OPERANDS, key)) return undefined;
   const takes = OPERANDS[key]!;
@@ -219,13 +239,19 @@ function statusText(report: ReturnType<typeof status>): string {
     // Name the targets unless they are just claude (output unchanged for Claude-only users).
     const claudeOnly = s.targets.length === 1 && s.targets[0] === "claude";
     lines.push(claudeOnly ? `${s.scope} scope:` : `${s.scope} scope (${s.targets.join(", ") || "no targets"}):`);
-    // Local edits a sync keeps (k309), after the item they belong to; files only the disk has in
-    // an item it does not hold (k310) too.
-    const held = new Map((s.held ?? []).map((h) => [h.key, `held (local edits): ${h.paths.map((p) => `${p.path} ${p.change}`).join(", ")}`]));
+    // Local edits a sync keeps (k309), after the item they belong to – one whose every file is gone
+    // is missing (k311), as the sync report says; files only the disk has in an item it does not
+    // hold (k310) too.
+    const held = new Map((s.held ?? []).map((h) => {
+      const paths = h.paths.map((p) => `${p.path} ${p.change}`).join(", ");
+      return [h.key, `held (local edits): ${h.missing ? `missing (${paths})` : paths}`];
+    }));
     for (const x of s.extraFiles ?? []) held.set(x.key, `local edits, not held: ${x.paths.map((p) => `${p} added`).join(", ")}`);
     for (const d of s.declared) {
-      const mark = d.installed ? "✓" : d.skipped ? "-" : "·";
+      // A detached copy (k311) is the user's: deliberately not skilletor's, like a skipped one.
+      const mark = d.installed ? "✓" : d.skipped || d.detached ? "-" : "·";
       const note = (d.skipped ? " (skipped: renders empty)" : "") +
+        (d.detached ? " (detached: your own copy, without updates)" : "") +
         (d.partial ? " (partial: the last sync stopped midway)" : "") +
         (d.skillsMissing ? ` (skills not installed: ${d.skillsMissing.join(", ")})` : "") +
         (held.has(d.key) ? ` (${held.get(d.key)})` : "");
@@ -244,14 +270,15 @@ function statusText(report: ReturnType<typeof status>): string {
   return lines.map(displaySafe).join("\n");
 }
 
-/** `diff`'s operand (k309): `name` or `type:name`, a type of ITEM_TYPES. */
-function itemOperand(operand: string): { type?: ItemType; name: string } | { error: string } {
+/** The operand of `diff` (k309), `discard` and `detach` (k311): `name` or `type:name`, a type of
+ *  ITEM_TYPES. */
+function itemOperand(cmd: string, operand: string): { type?: ItemType; name: string } | { error: string } {
   const colon = operand.indexOf(":");
   if (colon === -1) return { name: operand };
   const type = operand.slice(0, colon);
   const name = operand.slice(colon + 1);
-  if (!(ITEM_TYPES as readonly string[]).includes(type)) return { error: `diff: unknown item type ${type} in ${operand} (skill, agent or rule)` };
-  if (name === "") return { error: "diff needs an item ([type:]name)" };
+  if (!(ITEM_TYPES as readonly string[]).includes(type)) return { error: `${cmd}: unknown item type ${type} in ${operand} (skill, agent or rule)` };
+  if (name === "") return { error: `${cmd} needs an item ([type:]name)` };
   return { type: type as ItemType, name };
 }
 
@@ -350,7 +377,7 @@ export async function run(argv: string[]): Promise<number> {
         return 0;
       }
       case "diff": {
-        const item = itemOperand(flags.rest[0]!);
+        const item = itemOperand(cmd, flags.rest[0]!);
         if ("error" in item) {
           printLines(process.stderr, [`skilletor: ${item.error}`]);
           return 2;
@@ -364,6 +391,27 @@ export async function run(argv: string[]): Promise<number> {
         }
         if (r.items.length) printText(process.stdout, r.items.map((i) => i.diff).join("\n").replace(/\n$/, ""));
         return 0;
+      }
+      case "discard":
+      case "detach": {
+        // k311: one line per copy on stdout; an unknown item exits 2 as diff does, a copy left undone
+        // for a reason a later run can mend (no render, a moved Hermes home) exits 1.
+        const item = itemOperand(cmd, flags.rest[0]!);
+        if ("error" in item) {
+          printLines(process.stderr, [`skilletor: ${item.error}`]);
+          return 2;
+        }
+        const opts = { scope: flags.scope, target: flags.target as Harness | undefined };
+        const discard = cmd === "discard" ? await discardItems(ctx, item, opts) : undefined;
+        const r = discard ?? await detachItems(ctx, item, opts);
+        if (r.error) return configFailed(`skilletor: config error — ${r.error}`);
+        for (const w of r.warnings) printLines(process.stderr, [`skilletor: warning: ${w}`]);
+        if (r.unknown) {
+          printLines(process.stderr, [`skilletor: no item ${flags.rest[0]} is declared or installed${flags.scope === "all" ? "" : ` in the ${flags.scope} scope`}`]);
+          return 2;
+        }
+        printText(process.stdout, discard ? discardText(discard.copies) : detachText((r as DetachReport).copies));
+        return r.copies.some(copyFailed) ? 1 : 0;
       }
       case "add": {
         const name = flags.rest.length >= 2 ? flags.rest[0] : undefined;

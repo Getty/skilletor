@@ -155,8 +155,9 @@ test("k309: sync holds an edited Hermes skill; status marks it; diff shows it, e
   const s = runCli(["sync", ...pd], env);
   assert.equal(s.status, 0, s.stderr);
   assert.equal(s.stdout, "skilletor: user scope\n  held (local edits): hermes:skills/foo — .hermes/skills/foo/SKILL.md modified; " +
-    "the source is unchanged — kept until you decide: skilletor diff foo shows the edits; if you choose to discard them: " +
-    "skilletor sync --force (it also overwrites every other conflict)\n");
+    "the source is unchanged — kept until you decide: skilletor diff foo shows the edits; to discard them: " +
+    "skilletor discard foo --target hermes --scope user; to keep them as your own copy, without updates: " +
+    "skilletor detach foo --target hermes --scope user\n");
   const j = JSON.parse(runCli(["sync", "--json", ...pd], env).stdout);
   assert.deepEqual(j.scopes[0].held, [{
     key: "hermes:skills/foo", type: "skill", name: "foo", source: "s", target: "hermes",
@@ -192,6 +193,74 @@ test("k309: sync holds an edited Hermes skill; status marks it; diff shows it, e
   assert.match(runCli(["status", ...pd], env).stdout, /^ {2}✓ hermes:skills\/bar @s \(local edits, not held: \.hermes\/skills\/bar\/notes\.md added\)$/m);
   assert.deepEqual(JSON.parse(runCli(["status", "--json", ...pd], env).stdout).scopes[0].extraFiles,
     [{ key: "hermes:skills/bar", paths: [".hermes/skills/bar/notes.md"] }]);
+});
+
+// k311: discard and detach through the real binary. Asserts the CLI surface: one line per copy of
+// the item in the chosen scopes; `nothing to discard` with exit 0 for a copy without local edits
+// (and alone when --target leaves no copy); exit 2 for an unknown item, a bad --target, a missing
+// operand and an option either command does not take; detach leaves the files, a later sync passes
+// the copy by and status marks it detached; status says "missing" for a skill whose directory is
+// gone, as the sync report does.
+test("k311: discard and detach – a line per copy, nothing to discard, exits 0/2, --target, status detached and missing", () => {
+  const home = join(tmp.dir, "k311-home");
+  const src = join(tmp.dir, "k311-src");
+  mkdirSync(join(home, ".claude"), { recursive: true });
+  const skill = (n: string, body: string) => {
+    mkdirSync(join(src, "skills", n), { recursive: true });
+    writeFileSync(join(src, "skills", n, "SKILL.md"), `---\nname: ${n}\ndescription: ${n}\n---\n${body}`);
+  };
+  skill("foo", "one\n");
+  skill("bar", "one\n");
+  writeFileSync(join(home, ".claude", "skilletor.json"), JSON.stringify({
+    targets: ["claude", "hermes"], sources: { s: { local: src } }, install: { skills: ["foo@s", "bar@s"] },
+  }));
+  const env = claudeOnlyEnv(home, { HERMES_HOME: join(home, ".hermes") });
+  const pd = ["--project-dir", home];
+  const cli = (...args: string[]) => {
+    const r = runCli([...args, ...pd], env);
+    return [r.status, r.stdout, r.stderr];
+  };
+  assert.equal(runCli(["sync", ...pd], env).status, 0);
+  const foo = join(home, ".hermes/skills/foo/SKILL.md");
+  writeFileSync(foo, "mine\n");
+  writeFileSync(join(home, ".hermes/skills/foo/notes.md"), "notes\n");
+
+  assert.deepEqual(cli("discard", "bar"),
+    [0, "hermes:skills/bar (user scope): nothing to discard\nskills/bar (user scope): nothing to discard\n", ""]);
+  assert.deepEqual(cli("discard", "foo", "--target", "codex"), [0, "nothing to discard\n", ""]);
+  assert.deepEqual(cli("discard", "nope"), [2, "", "skilletor: no item nope is declared or installed\n"]);
+  assert.deepEqual(cli("detach", "agent:foo", "--scope", "user"), [2, "", "skilletor: no item agent:foo is declared or installed in the user scope\n"]);
+  assert.deepEqual(cli("discard", "foo", "--target", "bogus"), [2, "", "skilletor: invalid --target: bogus (claude, codex or hermes)\n"]);
+  assert.deepEqual(cli("detach"), [2, "", "skilletor: detach needs an item ([type:]name)\n"]);
+  assert.deepEqual(cli("discard", "bogus:foo"), [2, "", "skilletor: discard: unknown item type bogus in bogus:foo (skill, agent or rule)\n"]);
+  assert.deepEqual(cli("discard", "foo", "--json"), [2, "", "skilletor: unknown option for discard: --json (run skilletor --help)\n"]);
+  assert.deepEqual(cli("sync", "--target", "hermes"), [2, "", "skilletor: unknown option for sync: --target (run skilletor --help)\n"]);
+  assert.equal(readFileSync(foo, "utf8"), "mine\n", "nothing discarded so far");
+
+  assert.deepEqual(cli("discard", "foo", "--target", "hermes", "--scope", "user"), [0,
+    "hermes:skills/foo (user scope): local edits discarded, the render written over them (active from the next Hermes session); " +
+    "files the render lacks stay: .hermes/skills/foo/notes.md\n", ""]);
+  assert.equal(readFileSync(foo, "utf8"), "---\nname: foo\ndescription: foo\n---\none\n");
+
+  writeFileSync(foo, "mine again\n");
+  assert.deepEqual(cli("detach", "foo", "--target", "hermes"), [0,
+    "hermes:skills/foo (user scope): detached — your own copy now, without updates; skilletor discard foo --target hermes --scope user takes it back\n", ""]);
+  assert.deepEqual(cli("detach", "foo", "--target", "hermes"), [0, "hermes:skills/foo (user scope): already detached\n", ""]);
+  assert.match(cli("status")[1] as string, /^ {2}- hermes:skills\/foo @s \(detached: your own copy, without updates\)$/m);
+  const st = JSON.parse(cli("status", "--json")[1] as string);
+  assert.deepEqual(st.scopes[0].declared.find((d: { key: string }) => d.key === "hermes:skills/foo"),
+    { key: "hermes:skills/foo", source: "s", installed: false, detached: true });
+  skill("foo", "two\n");
+  assert.deepEqual(cli("sync"), [0, "skilletor: user scope\n  ~ skills/foo (active from the next session)\n", ""]);
+  assert.equal(readFileSync(foo, "utf8"), "mine again\n");
+  const lock = JSON.parse(readFileSync(join(home, ".claude", "skilletor.lock.json"), "utf8"));
+  assert.deepEqual(Object.keys(lock["hermes:skills/foo"]), ["source", "version", "files", "detached"]);
+
+  rmSync(join(home, ".hermes/skills/bar"), { recursive: true });
+  assert.match(cli("status")[1] as string,
+    /^ {2}✓ hermes:skills\/bar @s \(held \(local edits\): missing \(\.hermes\/skills\/bar\/\.gitignore deleted, \.hermes\/skills\/bar\/SKILL\.md deleted\)\)$/m);
+  assert.deepEqual(cli("discard", "bar"), [0,
+    "hermes:skills/bar (user scope): reinstalled (active from the next Hermes session)\nskills/bar (user scope): nothing to discard\n", ""]);
 });
 
 // k48: bundles and patterns through the real binary, with HOME in a temp dir.
@@ -769,6 +838,8 @@ test("k170: a missing or empty option value is a usage error", () => {
     [["add", "x", h.home, ...pd, "--path"], "--path needs a directory"],
     [["add", "x", h.home, "--path=", ...pd], "--path needs a directory"],
     [["add", "x", h.home, "--path", "", ...pd], "--path needs a directory"],
+    [["discard", "foo", ...pd, "--target"], "--target needs a value (claude, codex or hermes)"],
+    [["detach", "foo", "--target=", ...pd], "--target needs a value (claude, codex or hermes)"],
   ];
   for (const [args, msg] of cases) usageRefused(h, args, msg);
 });
@@ -786,6 +857,8 @@ test("k170: an operand beyond what the command takes is a usage error", () => {
     [["available", "s", "more"], "available"],
     [["trust", "s", "more"], "trust"],
     [["diff", "foo", "more"], "diff"],
+    [["discard", "foo", "more"], "discard"],
+    [["detach", "foo", "more"], "detach"],
   ];
   for (const [args, cmd] of cases) {
     const extra = args[args.length - 1]!;
@@ -810,6 +883,7 @@ test("k170: a config error is exit 2 on stderr for every command, JSON under --j
   const text: string[][] = [
     ["sync"], ["check"], ["status"], ["source", "list"], ["available"], ["trust", "s"],
     ["install", "foo@s"], ["uninstall", "foo@s"], ["add", "x", home], ["source", "remove", "s"], ["diff", "foo"],
+    ["discard", "foo"], ["detach", "foo"],
   ];
   for (const args of text) {
     const r = runCli([...args, ...pd], env);

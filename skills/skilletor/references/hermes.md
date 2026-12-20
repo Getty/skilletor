@@ -74,10 +74,11 @@ non-zero exit all just skip the hook (its stderr is discarded), nothing in the s
 ## The Hermes home
 
 User-scope skills go to `$HERMES_HOME`, else the last sync's home, else `~/.hermes`. A sync
-under another home moves them (deletes what skilletor installed in the old home — a held
-skill stays there as it is, the lock lets go of it; one with added files only moves like any
-other, its added files left behind — and warns once) — enable the plugin in one Hermes
-profile only.
+under another home moves them (deletes what skilletor installed in the old home — a held or
+detached skill stays there as it is, the lock lets go of it; one with added files only moves
+like any other, its added files left behind — and warns once) — enable the plugin in one
+Hermes profile only. Until that sync, `discard` and `detach` leave the Hermes copies alone
+(exit 1).
 
 A skill Hermes already has under that name (bundled or hub, `skills/<category>/<name>/`)
 makes the name ambiguous: the copy skilletor installed does not load. Rename or remove one.
@@ -91,6 +92,12 @@ this file § Held). A skill the curator archived (moved to `skills/.archive/`) i
 `missing`, not installed anew (moved back unchanged, it is no longer held). A file Hermes only adds to a skill (`skill_manage write_file`)
 holds nothing: `status` shows it, the skill still updates, no sync deletes it.
 `hermes curator ledger --skill <name>` says who changed it and when. Hermes' `.usage.json`
-and `.curator_ledger.jsonl` live in the skills root, not in a skill: no edits. A project
-skill Hermes reads from `.agents/skills` (`codex` a target there) is a Codex copy:
-`"codex"` in `keepLocalEdits` decides whether it is held.
+and `.curator_ledger.jsonl` live in the skills root, not in a skill: no edits.
+
+The user decides, never the model: `skilletor discard <name> --target hermes` puts the
+source's version over the held copy (reinstalls an archived one, the `.archive` copy stays),
+active from the next Hermes session; `skilletor detach <name> --target hermes` makes it the
+user's own — Hermes keeps serving its version, skilletor no longer updates it; doing nothing
+keeps it held (sync.md beside this file § Discard or detach). A project skill Hermes reads from
+`.agents/skills` (`codex` a target there) is a Codex copy: `"codex"` in `keepLocalEdits`
+decides whether it is held, and `--target codex` names it.

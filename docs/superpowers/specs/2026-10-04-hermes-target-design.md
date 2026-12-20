@@ -108,7 +108,11 @@ own, and nothing is left behind. The record is written before anything is instal
 the new home, so a sync that stops midway leaves a lock and a record that agree. One
 warning names the move. An item a sync would hold for its local edits (§6.3, k309; `keepLocalEdits`
 naming `hermes`, no `--force`; files it only added do not, k310) is not deleted: it stays in the old home as it is, the lock lets
-go of it, the new home gets the item anew, and the warning names it. A project-scope sync alone leaves the record to the user scope.
+go of it, the new home gets the item anew, and the warning names it. A detached entry (§6.3,
+k311) is dropped from the lock silently, its files left in the old home, and counted in the
+warning (`N detached item(s) left there as they are`). Until that move, `discard` and `detach`
+leave every Hermes copy alone (`the Hermes home changed since the last sync`, exit 1): the
+lock's paths still point into the old home. A project-scope sync alone leaves the record to the user scope.
 While Hermes is no target, a run under another home moves nothing: its entries go as an
 inactive target's, from the recorded home. The record goes when Hermes is no target any
 more (its entries went with it).
@@ -129,7 +133,15 @@ nothing and is never deleted (k310); announced to the model once (§8) with `her
 ledger --skill <name>`, which lists the curator's and agent's changes to that skill. Hermes'
 own bookkeeping – `.usage.json`, `.curator_ledger.jsonl` – lives in the skills root, not in a
 skill's directory, and the transient directories its ledger skips (`.venv`, `node_modules`,
-`__pycache__`, …; `TRANSIENT_DIRS`, `tools/skill_ledger.py`) are no edits either.
+`__pycache__`, …; `TRANSIENT_DIRS`, `tools/skill_ledger.py`) are no edits either; nor are
+Finder's and Explorer's `.DS_Store`, `Thumbs.db`, `desktop.ini` (k311).
+
+The user decides (k311, §6.3): `skilletor discard <name>` pulls the source's state over the held
+copy – a curator-archived skill is installed anew only then, never by a sync of its own accord;
+the archived copy stays in `skills/.archive/` – and `skilletor detach <name>` makes it the user's:
+Hermes keeps serving its version (measured with `skill_view` against Hermes, `test/hermes-real`),
+skilletor no longer updates, holds or announces it. Doing nothing keeps it held. A project
+skill Hermes reads from Codex's copy (§16.2) is the `codex` copy: `--target codex` names it.
 
 ### 16.3 What is skipped for Hermes
 

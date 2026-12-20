@@ -1,0 +1,17 @@
+{
+  "targets": [
+    "hermes"
+  ],
+  "sources": {
+    "shared": {
+      "git": "https://conformance.invalid/shared.git"
+    }
+  },
+  "install": {
+    "skills": [
+      "arch@shared",
+      "greet@shared",
+      "tidy@shared"
+    ]
+  }
+}
