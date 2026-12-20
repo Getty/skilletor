@@ -1,0 +1,34 @@
+---
+claimed_at: 2026-12-20T20:21:51Z
+claimed_by: skilletor
+class: standard
+completed: 2026-12-20T20:21:51Z
+created: 2026-12-20T19:55:33Z
+id: 312
+priority: high
+started: 2026-12-20T19:55:41Z
+status: done
+tags:
+- sync
+- hermes
+- windows
+title: 'Windows CI red on c67f20d: 114 status path escapes target, 128/129 Hermes
+  home'
+updated: 2026-12-20T20:21:51Z
+---
+
+Follow-up of k311 (c67f20d), round W of agent-developer k38 (brief section "Nachrunde W" in the agent-developer repo, docs/briefs/2026-12-20-skilletor-k38-teil2.md). GitHub CI windows-latest red, run 50671760395, three conformance cases:
+1. 114-hermes-upgrade step cli-status: exit 1, stderr "skilletor: path escapes target: skills/greet/.gitignore"; green on d4174fd -> regression of part 1/2, real Windows users affected; fix in code.
+2. 128-hermes-held step sync: conflict on .hermes/skills/greet/SKILL.md, no hold.
+3. 129-hermes-discard-detach step cli-sync: all three items missing under AppData/Local/hermes/skills instead of .hermes/skills (Windows default Hermes home is %LOCALAPPDATA%\hermes; do as the older Hermes cases do).
+Prove each cause (code location), fix test-first with a unit test reproducing the Windows path on Linux where possible. Full suite on Bun 1.4.5 green, local commit, no push.
+
+2026-12-20 19:58 Cause 114 (proven): the k309-k311 read-only checks exported from src/apply.ts (localEdits, heldEdits, wouldHold, renderVsDisk) pass their root unresolved to safeJoin (apply.ts:632, startsWith(root + sep)); apply() itself resolves every root (rootFor, apply.ts:195). Engine callers hand them the Hermes home as recorded in state (recordedHermesHome, engine.ts:158, raw string): status heldOf engine.ts:1313, diff 1788-1796, discard 1899-1924, Hermes-home move 2323. 114's record concretizes to C:\...\home/hermes-a on Windows (mixed separators) -> every file 'escapes'. Same flaw on Linux with a trailing '/' or './' in the root; reproduced red with 3 new tests in test/keep-local-edits.test.ts (k312). 128/129: their lock has hermes: entries but no hermes-home.json record and no HERMES_HOME, so the default home is %LOCALAPPDATA%\hermes (home\AppData\Local\hermes) on Windows while the files sit in ~/.hermes; case 115 records hermes-home.json for this, 113/114/116/117 set HERMES_HOME. Fix in case setup next.
+
+2026-12-20 20:01 Fix: src/apply.ts localEdits/heldEdits/wouldHold/renderVsDisk resolve their root first, as apply() does (covers status heldOf, diff, discard, Hermes-home move at once). 3 k312 tests red before (same 'path escapes target'), green after. CLI proof on Linux: 114's home with the record respelled <home>/./hermes-a -> HEAD's dist exits 1 with 'skilletor: path escapes target: skills/greet/.gitignore', the rebuilt dist exits 0 with 114's expected status text. 128/129: added home/.claude/skilletor/hermes-home.json {"home": "${HOME}/.hermes"} (as case 115) + description clause; with a record the default home is never consulted (engine.ts:160, only 2346 after a move), so Windows runs the same path as Linux. CI log 128 shows the move warning 'Hermes home changed from ...AppData\\Local\\hermes to ${HOME}\\.hermes' = same cause (no record, default differs). Hermes conformance cases green on Linux, expected files unchanged. Running full gate.
+
+2026-12-20 20:13 Gate on Bun 1.4.5 green: install --frozen-lockfile ok, typecheck ok, bun run test 1542 pass / 20 skip / 0 fail (65 files, 1562 tests), build + check-dist up to date; test/hermes-real.test.ts alone 13 pass / 1 skip (network) / 0 fail. Conformance expected files unchanged on Linux (no UPDATE needed). Scope note: skilletor itself always records the Hermes home resolved (hermesHomeOf -> putHermesHome since 619731b), so a real user meets the 114 crash only with a record in another spelling (hand-edited, copied); the k309-k311 paths are unreleased since 0.11.4. Also checked: detach reads no disk; held-hook marks come from apply (resolved roots); held.json keyed by raw lock path like render-inputs.json (existing convention, not changed). Only a Windows CI run can confirm 114/128/129 green there. Tree commit-ready, card stays claimed per brief.
+
+Review by main agent: causes checked against the CI log (114: unnormalized recorded Hermes home vs safeJoin in localEdits/heldEdits/wouldHold/renderVsDisk; 128/129: no recorded home -> Windows default %LOCALAPPDATA%\hermes -> home move). New k312 tests red on c67f20d in a separate worktree (path escapes target), green now. Full gate Bun 1.4.5: 1542 pass, 20 skip, 0 fail; check-dist up to date; hermes-real 13 pass 1 skip. Ready for commit.
+
+2026-12-20 20:21 Committed as cd94d9f (local, not pushed). No Changes entry: the flaw is only in unreleased code (k309-k311, already under {{$NEXT}}).
