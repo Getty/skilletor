@@ -1,0 +1,39 @@
+---
+claimed_at: 2026-12-20T07:56:25Z
+claimed_by: skilletor
+class: standard
+completed: 2026-12-20T07:56:19Z
+created: 2026-12-20T06:44:54Z
+id: 311
+priority: high
+started: 2026-12-20T06:45:04Z
+status: done
+tags:
+- sync
+- hermes
+title: 'Keep local edits, part 2: skilletor discard and detach for held items'
+updated: 2026-12-20T07:56:25Z
+---
+
+Part 2 of agent-developer k38 (follows k309 d9521d0, k310 fadb1ca). Brief in the agent-developer repo: docs/briefs/2026-12-20-skilletor-k38-teil2.md.
+
+1. skilletor discard <[type:]name> [--scope] [--project-dir] [--target <harness>]: for each copy in scope with local edits (held, missing, undeclared+held, race-partial held) and each detached copy: render over it like sync --force, only these copies; other conflicts/items untouched. Undeclared -> removed, missing -> reinstalled. Files the render lacks stay. Hold ends, held.json entry goes. One line per copy. No edits: exit 0 "nothing to discard". Unknown item: exit 2 like diff. Under the sync lock.
+2. skilletor detach <[type:]name> (same options): copy becomes the user's own. Files stay, lock no longer owns them; config untouched; lock entry without files marking the copy detached (like skipped). Sync skips it silently (no write, conflict, hold, hook line). status shows detached, check no drift. Item drops out of config -> mark goes silently, files stay. discard on a detached copy brings it back.
+3. Texts (sync report, status, hook, skill, docs) name skilletor discard <name> / detach <name> instead of sync --force. Hermes ledger hint stays.
+4. Leftovers: Changes entry for diff; status says missing for a gone skill; race-partial held copy vs diff; .DS_Store/Thumbs.db/desktop.ini not listed as added.
+5. Docs: README, docs/usage.md, reference.md, hermes.md, configuration.md; design spec 6.3, 7; Hermes spec 16.2; skill skills/skilletor (body <=150 lines, description <=1024) + references/sync.md, hermes.md; Changes under {{$NEXT}}.
+6. Tests first: engine, CLI, exit codes; conformance (128 or new) with discard + detach then sync; hermes-real: edited skill, detach, sync, Hermes sees own version, skilletor silent; byte-identical behaviour for targets without keepLocalEdits and without the new commands.
+
+2026-12-20 06:50 Worker started. Plan: discard/detach in engine.ts (discardItems/detachItems under the sync lock, discard = preview plan + apply(force) on the selected copies only, rest kept); lock entry flag detached (files {}), apply keeps a planned detached entry untouched and drops an unplanned one silently; --target flag; texts name discard/detach with --target/--scope; diff shows race-partial copies; OS junk files (.DS_Store, Thumbs.db, desktop.ini) not listed as added; status says missing. Tests first.
+
+2026-12-20 07:03 Engine + CLI in: discardItems/detachItems, --target, status detached/missing, diff shows race-partial, desktop files ignored. keep-local-edits + cli tests green (were red first: 15 + 5 failing). Next: conformance case, docs, build, full gate.
+
+2026-12-20 07:22 Done, ready for review by the main agent: discard/detach + --target, status detached/missing, diff shows race-partial, desktop files ignored, texts (sync/status/hooks/usage), conformance case 129 new (128 and 40 regenerated, reviewed by hand), docs + specs 6.3/7/8/16.2. Gate on Bun 1.4.5 green: 1538 pass, 20 skip, 0 fail, 65 files; check-dist up to date. hermes-real alone: 13 pass, 1 skip (network install, opt-in). Commit-ready, nothing committed.
+
+2026-12-20 07:28 Bundled skill skills/skilletor updated for discard/detach (skill-author): SKILL.md held paragraph + commands + description trigger (discard/detach), references/sync.md (held line/hook/status/diff texts, new section 'Discard or detach', check), references/hermes.md (home move, discard/detach on Hermes, --target codex for .agents/skills). Static check 0/0; body 150 lines, description 1019 chars. A/B smoke (old vs new skill, 5 questions): new skill 5/5 correct (detach --target hermes, --force passes detached, discard reinstalls archived only that copy); old skill falls back to sync --force / no per-item keep. Open edge, not verified: discard on a detached copy whose item now renders empty reports 'back under skilletor' with an empty render.
+
+2026-12-20 07:44 Review fix: discard of a detached copy whose item renders empty now reports outcome reattached-empty ('back under skilletor; it renders empty now, so nothing was written and your files stay'); apply writes a skip entry only, files stay. Regression test red first, then green. Gate 1.4.5: 1539 pass, 20 skip, 0 fail; check-dist up to date. reference.md + design spec §7 outcome list updated; no conformance change.
+
+Review by main agent on the uncommitted candidate: full gate on Bun 1.4.5 green (1539 pass, 20 skip, 0 fail, 65 files; check-dist up to date); hermes-real alone 13 pass 1 skip (network install) 0 fail; skill static check 0/0, body 150 lines. Review finding (discard of a detached copy that renders empty claimed the render was written) fixed test-first as outcome reattached-empty. Ready for commit.
+
+2026-12-20 07:56 Committed as c67f20d
