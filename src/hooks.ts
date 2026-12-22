@@ -7,6 +7,10 @@
 // pending report for this project. A hook must never disturb the session — every
 // path catches, exits 0, and surfaces errors as a single warning line.
 //
+// SessionStart and UserPromptSubmit work on the checkout the session works in now (`workingProject`,
+// k150): CLAUDE_PROJECT_DIR stays where the session started, so the git top level of the input's
+// cwd stands in for it when that is another checkout with a skilletor project of its own.
+//
 // The same hooks serve Codex (spec §14.5). Codex sets no CLAUDE_PROJECT_DIR, so
 // without a project dir the git top level of the input's cwd (else cwd) is used.
 // With host `codex` (`hook <event> codex`, the Codex plugin's hooks file) SessionStart also
@@ -24,7 +28,7 @@
 import type { ContextPlacement, HookEffect } from "@getty/agent-bun-runtime";
 import { execFileSync, spawn, type SpawnOptions } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve as resolvePath } from "node:path";
+import { isAbsolute, join, resolve as resolvePath } from "node:path";
 import { loadConfig, type Harness } from "./config.ts";
 import { State, SyncLockTimeoutError } from "./state.ts";
 import { gitEnv } from "./gitenv.ts";
@@ -120,11 +124,9 @@ function toOutput(report: SyncReport, eventName: string, where?: string): HookOu
   };
 }
 
-/**
- * The project root for a cwd: its git top level – of the repository found from the cwd, never
- * one an exported GIT_DIR names (k91) – else the cwd itself. Never throws.
- */
-export function projectRootOf(cwd: string): string {
+/** The git top level of a cwd – of the repository found from the cwd, never one an exported
+ *  GIT_DIR names (k91); undefined outside a work tree or when git fails. Never throws. */
+function gitTopLevel(cwd: string): string | undefined {
   try {
     const top = execFileSync("git", ["-C", cwd, "rev-parse", "--show-toplevel"], {
       encoding: "utf8",
@@ -135,10 +137,37 @@ export function projectRootOf(cwd: string): string {
     }).trim();
     // resolve: git writes C:/x on Windows, where every other path here reads C:\x; the
     // project's key would differ between the two. A no-op for git's absolute POSIX path.
-    return top ? resolvePath(top) : cwd;
+    return top ? resolvePath(top) : undefined;
   } catch {
-    return cwd;
+    return undefined;
   }
+}
+
+/** The project root for a cwd: its git top level, else the cwd itself. Never throws. */
+export function projectRootOf(cwd: string): string {
+  return gitTopLevel(cwd) ?? cwd;
+}
+
+/** A checkout a session can move into (spec §8): it has a committed skilletor config and is not
+ *  the home dir, whose `.claude` is the user scope's. */
+function isProjectCheckout(root: string, ctx: HookContext): boolean {
+  return !samePath(root, ctx.home) && existsSync(join(root, ".claude", "skilletor.json"));
+}
+
+/**
+ * The project of a SessionStart or prompt whose environment names one (`projectDir`: where the
+ * session started, k150): the git top level of the session's cwd when that is another checkout –
+ * beside the project or nested in it, as `.claude/worktrees/<name>` – with a skilletor config of
+ * its own, spelled as the move hooks mark it checked (`projectRootOf`). Else `projectDir`: a cwd
+ * in the project's own checkout, also where the project is a directory below its git top level;
+ * one with no project to check; one that is relative, gone or that git cannot place. No git runs
+ * for a cwd that is missing or the project itself. Never throws.
+ */
+function workingProject(projectDir: string, cwd: string | undefined, ctx: HookContext): string {
+  if (cwd === undefined || !isAbsolute(cwd) || samePath(cwd, projectDir)) return projectDir;
+  const root = gitTopLevel(cwd);
+  if (root === undefined || samePath(root, projectDir) || !isProjectCheckout(root, ctx)) return projectDir;
+  return samePath(projectRootOf(projectDir), root) ? projectDir : root;
 }
 
 /** Dispatch a hook event; never throws. */
@@ -148,9 +177,12 @@ export async function runHook(event: string, givenInput: unknown, hookCtx: HookC
     // The checkout the session moved into is the project, never the session's own (spec §8).
     if (event === "cwd-changed") return await cwdChanged(input, hookCtx);
     if (event === "post-tool-use") return await postToolUse(input, hookCtx);
-    const ctx: HookContext = hookCtx.projectDir
-      ? hookCtx
-      : { ...hookCtx, projectDir: projectRootOf(text(input.cwd) ?? process.cwd()) };
+    const cwd = text(input.cwd);
+    let projectDir = hookCtx.projectDir;
+    if (!projectDir) projectDir = projectRootOf(cwd ?? process.cwd());
+    // The background sync keeps the project the prompt that started it chose.
+    else if (event === "session-start" || event === "user-prompt-submit") projectDir = workingProject(projectDir, cwd, hookCtx);
+    const ctx: HookContext = { ...hookCtx, projectDir };
     switch (event) {
       case "session-start":
         return await sessionStart(input, ctx);
@@ -327,7 +359,7 @@ async function moveCheckout(move: CheckoutMove, ctx: HookContext): Promise<MoveR
   const root = projectRootOf(move.cwd);
   const answered = (out: HookOutput): MoveResult => ({ out, answered: root });
   try {
-    if (samePath(root, ctx.home) || !existsSync(join(root, ".claude", "skilletor.json"))) return { out: {} };
+    if (!isProjectCheckout(root, ctx)) return { out: {} };
     if (move.oldCwd !== undefined && samePath(projectRootOf(move.oldCwd), root)) return { out: {} };
     const deadline = ctx.deadline ?? Date.now() + MOVE_DEADLINE_MS;
     const moved: HookContext = {
@@ -357,6 +389,13 @@ async function moveCheckout(move: CheckoutMove, ctx: HookContext): Promise<MoveR
     const out = cannotSync(root, (err as Error).message);
     return err instanceof SyncLockTimeoutError ? { out } : answered(out);
   }
+}
+
+/** Mark the checkout a move answered for as checked, under the key the next prompt there reads:
+ *  the session's own project keeps the spelling of its environment (`workingProject`). */
+function markAnswered(state: State, answered: string | undefined, ctx: HookContext): void {
+  if (answered === undefined) return;
+  state.markChecked(ctx.projectDir && samePath(ctx.projectDir, answered) ? ctx.projectDir : answered);
 }
 
 /** The one line of a move that could not sync: the checkout, why, and what to run there. */
@@ -411,12 +450,18 @@ function withHermesTrust(out: HookOutput, dir: string): HookOutput {
 /** Claude Code's CwdChanged (spec §8): it is not awaited, and its output takes no context
  *  (only `watchPaths`), so the line is all it gives – it reaches the user, not the model. It
  *  never writes the session's cwd record: PostToolUse, fired for the same `cd`, would take it for
- *  a move already done and answer before this hook's sync is. */
+ *  a move already done and answer before this hook's sync is. A checkout it answered for is marked
+ *  checked, as in `sessionMove`: the next prompt there syncs it no second time (k150). */
 async function cwdChanged(input: HookInput, ctx: HookContext): Promise<HookOutput> {
   const cwd = text(input.new_cwd) ?? text(input.cwd);
   if (cwd === undefined) return {};
   const move = { cwd, oldCwd: text(input.old_cwd), eventName: "CwdChanged", lockUntilDeadline: true };
-  const out = await syncMovedCheckout(move, ctx);
+  const { out, answered } = await moveCheckout(move, ctx);
+  try {
+    markAnswered(new State(ctx.stateRoot), answered, ctx);
+  } catch {
+    // the state dir cannot be written: the next prompt's interval check looks again
+  }
   return out.systemMessage ? { systemMessage: out.systemMessage } : {};
 }
 
@@ -466,7 +511,7 @@ async function sessionMove(
   if (last !== undefined && samePath(last, cwd)) return { out: {} };
   const { out, answered } = await moveCheckout({ cwd, oldCwd: last, ...event }, ctx);
   try {
-    if (answered !== undefined) state.markChecked(answered);
+    markAnswered(state, answered, ctx);
     state.putSessionCwd(session, cwd);
   } catch {
     // the state dir cannot be written: the next prompt looks again

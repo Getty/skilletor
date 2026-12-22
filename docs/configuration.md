@@ -334,7 +334,8 @@ skills together in one bundle so they are always installed as a set.
 ### The in-session check (and how to quiet it)
 
 skilletor always reconciles at **session start**. During a session it also
-re-checks your sources in the background, throttled by `checkInterval` (user
+re-checks the sources of your user scope and of the checkout the session works in
+in the background, throttled by `checkInterval` (user
 config only — in a project or local file it is a config error that stops skilletor
 loading its config; seconds, **default 1800 = 30 min**). If that's too chatty for you:
 

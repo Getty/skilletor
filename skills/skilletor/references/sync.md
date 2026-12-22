@@ -143,10 +143,11 @@ item the last sync held for its local edits never counts, nor does a detached co
 ## What syncs on its own — the hooks
 
 - **Claude Code:** `SessionStart` (startup, resume). `UserPromptSubmit`, the throttled check: a
-  due one starts a background sync, which covers only the project the session started in, and
-  its report comes with a later prompt. A move into another checkout (below): `PostToolUse`
-  after a Bash `cd`, awaited; `CwdChanged` after any other move (`EnterWorktree` into an
-  existing worktree, `pushd`), not awaited.
+  due one starts a background sync, whose report comes with a later prompt in that checkout.
+  Both cover the user scope and the checkout the session works in now: the project it started
+  in, unless the current directory is in another checkout with a `.claude/skilletor.json`. A
+  move into another checkout (below): `PostToolUse` after a Bash `cd`, awaited; `CwdChanged`
+  after any other move (`EnterWorktree` into an existing worktree, `pushd`), not awaited.
 - **Codex:** `SessionStart` (startup, resume, clear), also after `/cd`, which starts a new
   session. `UserPromptSubmit`: first a move (an app-server turn with a new `cwd`), awaited,
   then the throttled check.

@@ -1374,6 +1374,21 @@ place. From the guard onward the work is local; the remaining 10 s is an intende
 Claude Code's hard timeout kills the process during a large or slow local apply. It adds no
 rollback or per-scope atomicity against that hard kill.
 
+**The project of `SessionStart` and `UserPromptSubmit`** (k150) is the checkout the session works
+in now. Claude Code names the project in `CLAUDE_PROJECT_DIR`, which stays where the session
+started. When the git top level of the input's `cwd` is another checkout – beside that project or
+nested in it, as `.claude/worktrees/<name>` – that has a `.claude/skilletor.json` and is not the
+home dir, that checkout is the project: `SessionStart` checks and syncs it, and the prompt's
+last-check mark, pending report, config and background sync (its `SKILLETOR_PROJECT_DIR`) are all
+its own. Otherwise `CLAUDE_PROJECT_DIR` stays the project: a `cwd` in its own checkout, also when
+the project is a directory below its git top level; a `cwd` with nothing to check (`/tmp`, a
+foreign repository, a submodule without a config), or the session's own project would go
+unchecked for it; a `cwd` that is missing, relative or gone, or that git cannot place. A `cwd`
+equal to the project runs no git. The project left behind is checked again once the session works
+there again, and a report pending for it waits for a prompt there. The rule is the same under
+every host: Codex started from a Claude Code shell inherits the variable (the Hermes plugin
+drops it, §16.4). `hook __sync-background` keeps the project it is started with.
+
 **A move into another checkout** (k147). Claude Code's hooks name the session's project in
 `CLAUDE_PROJECT_DIR`, which stays where the session started; a session that moves – a `cd` into
 a worktree made with plain `git worktree add`, which copies tracked files only – would work
@@ -1432,8 +1447,9 @@ nothing to do – but the user has `CwdChanged`'s line, and `PostToolUse`, which
 started 29 ms ahead and synced; `CwdChanged` waited, then said nothing). What is left to do
 without a
 sync – a source awaiting trust, a config error – both answer, a line each. The in-session
-interval check of `UserPromptSubmit` keys on `CLAUDE_PROJECT_DIR`, so it does not cover a
-checkout the session moved into.
+interval check of `UserPromptSubmit` covers the checkout moved into (k150, above): a move of
+either hook that answered for it marks it checked (§6.5), so the next prompt starts no second
+sync of it; one whose lock already matches leaves it due, and the background sync asks its sources.
 
 **Codex and Hermes** (k149) have no `CwdChanged`, and need none: a session there moves only
 between turns, and their prompt hook is the first to see the new cwd. Measured on Codex 0.153.4:
@@ -1893,7 +1909,8 @@ once per target and names the targets in the scope header when they are not just
   the missing `CwdChanged`, an event Codex does not have, and the missing `PostToolUse` –
   Codex's Bash `cd` never moves the hook `cwd` (§8). Its `UserPromptSubmit` syncs a checkout
   the session moved into, awaited (§8).
-- Codex does not set `CLAUDE_PROJECT_DIR`. The hook then takes the git top level of the
+- Codex does not set `CLAUDE_PROJECT_DIR` (one inherited from a Claude Code shell: §8, k150). The
+  hook then takes the git top level of the
   hook input's `cwd` (else `cwd` itself) as the project root, so a session started in a
   subdirectory still finds `<repo>/.claude/skilletor.json`.
 - Plugin hooks run in Codex only after the user trusts them (`/hooks`). Codex cannot put a

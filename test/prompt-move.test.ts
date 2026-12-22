@@ -276,6 +276,32 @@ for (const harness of HARNESSES) {
   });
 }
 
+for (const harness of HARNESSES) {
+  // Asserts: a harness that inherited CLAUDE_PROJECT_DIR (started from a Claude Code shell; the
+  // Hermes plugin drops it) is no different (k150): the prompt that moved syncs the worktree,
+  // marks it, starts nothing in the background and joins the worktree's pending report – main's
+  // stays for a prompt back there.
+  test(`k150 ${harness}: an inherited CLAUDE_PROJECT_DIR leaves a move's prompt in the checkout moved into`, async () => {
+    const e = env(harness);
+    try {
+      const wt = await mainWithWorktree(e);
+      const state = new State(e.ctx.stateRoot);
+      e.ctx.projectDir = e.main;
+      state.putPendingReport(wt, { systemMessage: "skilletor: of wt" });
+      state.putPendingReport(e.main, { systemMessage: "skilletor: of main" });
+      state.clearChecked(e.main);
+
+      const out = await e.prompt(wt);
+      assert.equal(out.systemMessage, `skilletor: of wt; skilletor: 1 item(s) updated in ${wt}${trustLine(harness, wt)}`);
+      assert.deepEqual(e.background, []);
+      assert.deepEqual(await e.prompt(e.main), { systemMessage: "skilletor: of main" });
+      assert.deepEqual(e.background, [e.main]);
+    } finally {
+      e.cleanup();
+    }
+  });
+}
+
 // ---- k155: Codex's rules file of the checkout a session moved into (spec §14.8) ------------------
 
 /** Session `s1`, started in `main` under Codex, whose rules are the user's `urule` and main's
@@ -332,6 +358,26 @@ test("k155 codex: a move puts the new checkout's project rules first, once per m
     assert.deepEqual(await e.prompt(e.main), onlyRules(e.main));
     assert.deepEqual(await e.prompt(e.main), {});
     assert.deepEqual(await e.prompt(sub), onlyRules(other));
+  } finally {
+    e.cleanup();
+  }
+});
+
+// Asserts: with an inherited CLAUDE_PROJECT_DIR (k150) a move still puts the rules of the checkout
+// moved into first, once, and a session started there gets that checkout's project rules, not
+// those of the project the environment names.
+test("k150 codex: an inherited CLAUDE_PROJECT_DIR does not decide whose project rules come", async () => {
+  const e = env("codex");
+  try {
+    const { other, rulesOf } = await codexRuleCheckouts(e);
+    e.ctx.projectDir = e.main;
+    const moved = await e.prompt(other);
+    assert.equal(moved.hookSpecificOutput?.additionalContext?.startsWith(rulesOf(other)), true);
+    assert.deepEqual(await e.prompt(other), {});
+    const started = await runHook("session-start", { source: "startup", cwd: other, session_id: "s2" }, e.ctx);
+    const context = started.hookSpecificOutput?.additionalContext ?? "";
+    assert.match(context, /Rule urule\.[\s\S]*Rule orule\./);
+    assert.doesNotMatch(context, /Rule prule\./);
   } finally {
     e.cleanup();
   }

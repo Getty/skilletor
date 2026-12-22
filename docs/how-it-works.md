@@ -42,7 +42,9 @@ left untouched. Worktrees Claude Code creates itself get the items copied throug
   session until you trust it.
 - **Each prompt** — when the throttle is due, kick off a detached background sync (no
   console window on Windows) and deliver its result on a later prompt; otherwise return
-  instantly and silent.
+  instantly and silent. The check covers your user scope and the checkout the session works
+  in now: after a move into another checkout of a skilletor project, that one instead of the
+  one the session started in, until it moves back.
 - **A move into another checkout of a skilletor project** — compare that checkout's lock
   with its config, without asking any source; on a difference, sync its project scope as at
   session start, say so in one line (`skilletor: 17 item(s) updated in <dir>`) and tell the

@@ -1,6 +1,10 @@
 Revision history for skilletor and Skilletor, its Perl distribution
 
 {{$NEXT}}
+  - Claude Code: the session-start sync and the in-session check cover the
+    checkout the session works in now, also a worktree it moved into, not
+    only the project it started in. A directory without its own
+    .claude/skilletor.json leaves the session's project in place.
   - On Windows, skilletor add ends the real git behind Git for Windows'
     wrapper when its probe of a generic host runs into the time limit, so
     no git is left running and connected.

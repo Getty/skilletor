@@ -6479,7 +6479,7 @@ import { realpathSync as realpathSync3 } from "fs";
 import { createInterface } from "readline/promises";
 import os2 from "os";
 import { fileURLToPath as fileURLToPath2 } from "url";
-import { isAbsolute as isAbsolute4, join as join18, resolve as resolve2 } from "path";
+import { isAbsolute as isAbsolute5, join as join18, resolve as resolve2 } from "path";
 
 // src/fsutil.ts
 import { createHash } from "crypto";
@@ -14871,7 +14871,7 @@ function installedSet(ctx, config) {
 // src/hooks.ts
 import { execFileSync as execFileSync3, spawn as spawn2 } from "child_process";
 import { existsSync as existsSync12, mkdirSync as mkdirSync5, readFileSync as readFileSync13, writeFileSync as writeFileSync4 } from "fs";
-import { join as join17, resolve as resolvePath7 } from "path";
+import { isAbsolute as isAbsolute4, join as join17, resolve as resolvePath7 } from "path";
 var HOST_EVENTS = {
   "session-start": { name: "SessionStart", placement: "session-start-input" },
   "user-prompt-submit": { name: "UserPromptSubmit", placement: "prompt-input" },
@@ -14910,7 +14910,7 @@ function toOutput(report, eventName, where) {
     hookSpecificOutput: { hookEventName: eventName, additionalContext: h.additionalContext }
   };
 }
-function projectRootOf(cwd) {
+function gitTopLevel(cwd) {
   try {
     const top = execFileSync3("git", ["-C", cwd, "rev-parse", "--show-toplevel"], {
       encoding: "utf8",
@@ -14919,10 +14919,24 @@ function projectRootOf(cwd) {
       windowsHide: true,
       env: gitEnv()
     }).trim();
-    return top ? resolvePath7(top) : cwd;
+    return top ? resolvePath7(top) : undefined;
   } catch {
-    return cwd;
+    return;
   }
+}
+function projectRootOf(cwd) {
+  return gitTopLevel(cwd) ?? cwd;
+}
+function isProjectCheckout(root, ctx) {
+  return !samePath(root, ctx.home) && existsSync12(join17(root, ".claude", "skilletor.json"));
+}
+function workingProject(projectDir, cwd, ctx) {
+  if (cwd === undefined || !isAbsolute4(cwd) || samePath(cwd, projectDir))
+    return projectDir;
+  const root = gitTopLevel(cwd);
+  if (root === undefined || samePath(root, projectDir) || !isProjectCheckout(root, ctx))
+    return projectDir;
+  return samePath(projectRootOf(projectDir), root) ? projectDir : root;
 }
 async function runHook(event, givenInput, hookCtx) {
   const input = hookInputOf(givenInput);
@@ -14931,7 +14945,13 @@ async function runHook(event, givenInput, hookCtx) {
       return await cwdChanged(input, hookCtx);
     if (event === "post-tool-use")
       return await postToolUse(input, hookCtx);
-    const ctx = hookCtx.projectDir ? hookCtx : { ...hookCtx, projectDir: projectRootOf(text(input.cwd) ?? process.cwd()) };
+    const cwd = text(input.cwd);
+    let projectDir = hookCtx.projectDir;
+    if (!projectDir)
+      projectDir = projectRootOf(cwd ?? process.cwd());
+    else if (event === "session-start" || event === "user-prompt-submit")
+      projectDir = workingProject(projectDir, cwd, hookCtx);
+    const ctx = { ...hookCtx, projectDir };
     switch (event) {
       case "session-start":
         return await sessionStart(input, ctx);
@@ -15045,14 +15065,11 @@ function trustReport(chk) {
   report.scopes[0].warnings.push(...chk.warnings);
   return report;
 }
-async function syncMovedCheckout(move, ctx) {
-  return (await moveCheckout(move, ctx)).out;
-}
 async function moveCheckout(move, ctx) {
   const root = projectRootOf(move.cwd);
   const answered = (out) => ({ out, answered: root });
   try {
-    if (samePath(root, ctx.home) || !existsSync12(join17(root, ".claude", "skilletor.json")))
+    if (!isProjectCheckout(root, ctx))
       return { out: {} };
     if (move.oldCwd !== undefined && samePath(projectRootOf(move.oldCwd), root))
       return { out: {} };
@@ -15083,6 +15100,11 @@ async function moveCheckout(move, ctx) {
     const out = cannotSync(root, err.message);
     return err instanceof SyncLockTimeoutError ? { out } : answered(out);
   }
+}
+function markAnswered(state, answered, ctx) {
+  if (answered === undefined)
+    return;
+  state.markChecked(ctx.projectDir && samePath(ctx.projectDir, answered) ? ctx.projectDir : answered);
 }
 function cannotSync(dir, message) {
   return warn(`cannot sync ${dir}: ${message} \u2014 run there: skilletor sync`);
@@ -15129,7 +15151,10 @@ async function cwdChanged(input, ctx) {
   if (cwd === undefined)
     return {};
   const move = { cwd, oldCwd: text(input.old_cwd), eventName: "CwdChanged", lockUntilDeadline: true };
-  const out = await syncMovedCheckout(move, ctx);
+  const { out, answered } = await moveCheckout(move, ctx);
+  try {
+    markAnswered(new State(ctx.stateRoot), answered, ctx);
+  } catch {}
   return out.systemMessage ? { systemMessage: out.systemMessage } : {};
 }
 async function postToolUse(input, ctx) {
@@ -15155,8 +15180,7 @@ async function sessionMove(input, ctx, state, event) {
     return { out: {} };
   const { out, answered } = await moveCheckout({ cwd, oldCwd: last, ...event }, ctx);
   try {
-    if (answered !== undefined)
-      state.markChecked(answered);
+    markAnswered(state, answered, ctx);
     state.putSessionCwd(session, cwd);
   } catch {}
   if (ctx.harness !== "codex" || last === undefined)
@@ -15410,7 +15434,7 @@ function makeContext2(flags) {
   try {
     if (projectDir === undefined)
       projectDir = projectRootOf(process.cwd());
-    else if (projectDir !== "" && !isAbsolute4(projectDir))
+    else if (projectDir !== "" && !isAbsolute5(projectDir))
       projectDir = resolve2(process.cwd(), projectDir);
   } catch (err) {
     if (err.code === "ENOENT") {
