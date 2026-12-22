@@ -1,0 +1,14 @@
+---
+class: standard
+created: 2026-12-22T20:35:57Z
+id: 318
+priority: low
+status: backlog
+tags:
+- cli
+title: 'CLI: install with a newline in a source bundle file still prints its error
+  over two lines'
+updated: 2026-12-22T20:35:57Z
+---
+
+Left over from k314, which covers values from the command line only. The bundle error of install (src/commands.ts) carries text of the source bundle file as written, so a newline there breaks the error line. Escape where the CLI prints it, not in BundleError or SpecError: available --json passes those messages on, and they must parse back to the original values.
