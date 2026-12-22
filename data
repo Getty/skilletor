@@ -1,0 +1,21 @@
+---
+class: standard
+completed: 2026-12-22T20:30:22Z
+created: 2026-12-22T02:49:43Z
+id: 315
+priority: low
+started: 2026-12-22T20:15:14Z
+status: done
+tags:
+- codex
+- hooks
+title: 'Codex: a move into a checkout without Codex rules does not say the old rules
+  no longer apply'
+updated: 2026-12-22T20:30:22Z
+---
+
+Left over from k155. A move injects the new checkout project rules with a line that they replace the old ones; a checkout without a rules file adds nothing, so the rules of the checkout the session left stay in the context unchallenged. Proposal: when the checkout left has a project rules file and the new one has none, add one line saying the earlier project rules do not apply in <dir>. The sentence on this in skills/skilletor/references/codex.md changes with it.
+
+2026-12-22 20:22 Done, uncommitted, one commit with k316. The prompt after a recorded Codex move from a checkout with a project rules file into a place without one (checkout, plain dir, home) starts its context with: 'skilletor: the project rules of <old> do not apply in <new>; no project rules replace them. The user rules still apply.' (last sentence only with a user rules file). Silent by decision: old checkout gone from disk (no evidence it had rules), new rules file unreadable (the warning only), SKILLETOR_PROJECT_DIR still naming the old checkout. The k155 claim of {} for moves to a plain dir and home is replaced. Tests red before, green after; affected files and conformance green, full suite not run.
+
+2026-12-22 20:30 Committed as c914fd4 (local, not pushed).
