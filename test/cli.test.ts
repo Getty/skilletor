@@ -477,7 +477,7 @@ test("sync reports a rule that renders empty as skipped and exits 0", () => {
 });
 
 // spec §14: a Codex-only machine (temp HOME + CODEX_HOME), hook input as Codex
-// sends it — no CLAUDE_PROJECT_DIR, cwd in a subdirectory of the repo.
+// sends it — no CLAUDE_PROJECT_DIR (one it inherited: the k316 test), cwd in a subdirectory.
 test("codex hook through the binary: project skill lands in <repo>/.agents/skills, JSON out, exit 0", () => {
   const home = join(tmp.dir, "codex-home");
   const codexHome = join(home, ".codex");
@@ -1226,6 +1226,53 @@ test("k164: a hook whose setup throws exits 0 with one warning line", () => {
     assert.deepEqual([r.status, r.stderr], [0, ""], `${event}: ${r.stderr}`);
     assert.equal(r.stdout, JSON.stringify({ systemMessage: "skilletor: no home directory (test fault)" }) + "\n", event);
   }
+});
+
+// k316 (spec §14.5): Codex started from a Claude Code shell inherits CLAUDE_PROJECT_DIR.
+// Asserts: under the host codex it is ignored – a session in a repository without a skilletor
+// config neither syncs that project nor gets its rules, not even once its rules file is there,
+// and one in a repository with a config gets its own; the host claude-code syncs the project
+// the same variable names; SKILLETOR_PROJECT_DIR names the project under codex too.
+test("k316: hook session-start codex ignores an inherited CLAUDE_PROJECT_DIR, not SKILLETOR_PROJECT_DIR", () => {
+  const home = join(tmp.dir, "k316-home");
+  const src = join(tmp.dir, "k316-src");
+  mkdirSync(join(home, ".codex"), { recursive: true });
+  writeFileSync(join(home, ".codex", "installation_id"), "test\n"); // Codex is in use
+  mkdirSync(join(home, ".claude"));
+  mkdirSync(join(src, "rules"), { recursive: true });
+  for (const name of ["theirs", "own"]) writeFileSync(join(src, "rules", `${name}.md`), `Rule ${name}.\n`);
+  writeFileSync(join(home, ".claude", "skilletor.json"), JSON.stringify({ sources: { s: { local: src } } }));
+  const repo = (name: string, rule?: string) => {
+    const dir = join(tmp.dir, `k316-${name}`);
+    mkdirSync(join(dir, "sub"), { recursive: true });
+    execFileSync("git", ["init", "-q", "-b", "main", dir]);
+    if (rule) {
+      mkdirSync(join(dir, ".claude"));
+      writeFileSync(join(dir, ".claude", "skilletor.json"), JSON.stringify({ targets: ["codex"], install: { rules: [`${rule}@s`] } }));
+    }
+    return dir;
+  };
+  const inherited = repo("inherited", "theirs");
+  const bare = repo("bare");
+  const configured = repo("configured", "own");
+  const env: NodeJS.ProcessEnv = { ...process.env, ...homeEnv(home), CODEX_HOME: join(home, ".codex"), CLAUDE_PROJECT_DIR: inherited };
+  const start = (host: string, cwd: string, extra: NodeJS.ProcessEnv = {}) => {
+    const input = JSON.stringify({ hook_event_name: "SessionStart", source: "startup", cwd, session_id: "s1" });
+    const r = runCli(["hook", "session-start", host], { ...env, ...extra }, input);
+    assert.deepEqual([r.status, r.stderr], [0, ""], r.stderr);
+    return r.stdout;
+  };
+  const rulesFile = join(inherited, ".codex", "skilletor-rules.md");
+
+  assert.equal(start("codex", join(bare, "sub")), "");
+  assert.equal(existsSync(join(inherited, ".claude", "skilletor.lock.json")), false);
+  assert.equal(existsSync(rulesFile), false);
+  assert.match(start("codex", join(configured, "sub")), /Rule own\./);
+
+  assert.match(JSON.parse(start("claude-code", bare)).systemMessage, /^skilletor: 1 item\(s\) updated/);
+  assert.match(readFileSync(rulesFile, "utf8"), /Rule theirs\./);
+  assert.equal(start("codex", bare), "");
+  assert.match(start("codex", bare, { SKILLETOR_PROJECT_DIR: inherited }), /Rule theirs\./);
 });
 
 // Asserts: a hook whose project is known (CLAUDE_PROJECT_DIR) runs no git to find one – here a

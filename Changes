@@ -42,6 +42,13 @@ Revision history for skilletor and Skilletor, its Perl distribution
     gets that checkout's project rules at the start of the next prompt's
     context, once per move, with a line saying that they replace those of
     the checkout it came from and which file to read if Codex cuts them.
+  - Under Codex, a session that moves from a checkout with project rules to
+    a place without any gets one line saying that the old rules do not apply
+    there.
+  - Codex started from a Claude Code shell no longer syncs, or gets the
+    rules of, the project that shell's CLAUDE_PROJECT_DIR names; the project
+    is the git top level of its own directory. SKILLETOR_PROJECT_DIR still
+    counts.
 
 0.11.4    2026-12-19 06:12:13Z
   - On Windows, a git source that runs into its time limit ends the real git

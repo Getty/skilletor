@@ -522,8 +522,11 @@ function setupFailed(err: unknown): HookOutput {
 /** The context of a hook run for `harness`; throws what `homedir()` throws. */
 function hookContext(harness: string | undefined): HookContext {
   const home = os.homedir();
-  // Unset under Codex: runHook then takes the git top level of input.cwd (spec §14.5).
-  const projectDir = process.env.SKILLETOR_PROJECT_DIR || process.env.CLAUDE_PROJECT_DIR || undefined;
+  // Codex sets no CLAUDE_PROJECT_DIR: one there comes from a Claude Code shell Codex was started
+  // from and names that session's project (k316). Unset, runHook takes the git top level of
+  // input.cwd (spec §14.5).
+  const hostProject = harness === "codex" ? undefined : process.env.CLAUDE_PROJECT_DIR;
+  const projectDir = process.env.SKILLETOR_PROJECT_DIR || hostProject || undefined;
   const ctx: HookContext = {
     home,
     projectDir,

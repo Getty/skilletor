@@ -1,8 +1,8 @@
 // k149 (spec §8, §14.5, §16.4): under Codex and Hermes the prompt hook syncs the checkout a
 // session moved into since its last turn – neither has a CwdChanged event, and both move only
 // between turns. Black box through runHook, against temp dirs, once per harness. No
-// `projectDir`: neither harness sets CLAUDE_PROJECT_DIR (the Hermes plugin drops it), so the
-// project is the git top level of the input's cwd, as the CLI gives it.
+// `projectDir`: neither harness sets CLAUDE_PROJECT_DIR, and an inherited one is dropped (by the
+// Hermes plugin; by the CLI under Codex, k316: test/cli.test.ts), so the project is the git top level of the input's cwd, as the CLI gives it.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -277,11 +277,11 @@ for (const harness of HARNESSES) {
 }
 
 for (const harness of HARNESSES) {
-  // Asserts: a harness that inherited CLAUDE_PROJECT_DIR (started from a Claude Code shell; the
-  // Hermes plugin drops it) is no different (k150): the prompt that moved syncs the worktree,
+  // Asserts: a project named by the environment (SKILLETOR_PROJECT_DIR; an inherited
+  // CLAUDE_PROJECT_DIR never gets here, k316) is no different (k150): the prompt that moved syncs the worktree,
   // marks it, starts nothing in the background and joins the worktree's pending report – main's
   // stays for a prompt back there.
-  test(`k150 ${harness}: an inherited CLAUDE_PROJECT_DIR leaves a move's prompt in the checkout moved into`, async () => {
+  test(`k150 ${harness}: a project named by the environment leaves a move's prompt in the checkout moved into`, async () => {
     const e = env(harness);
     try {
       const wt = await mainWithWorktree(e);
@@ -303,6 +303,15 @@ for (const harness of HARNESSES) {
 }
 
 // ---- k155: Codex's rules file of the checkout a session moved into (spec §14.8) ------------------
+
+/** What a move from `left`, which has Codex project rules, into `dir`, which has none, answers when
+ *  nothing else is to say (k315). */
+const noRules = (left: string, dir: string, user = " The user rules still apply.") => ({
+  hookSpecificOutput: {
+    hookEventName: "UserPromptSubmit",
+    additionalContext: `skilletor: the project rules of ${left} do not apply in ${dir}; no project rules replace them.${user}`,
+  },
+});
 
 /** Session `s1`, started in `main` under Codex, whose rules are the user's `urule` and main's
  *  `prule`; and `other`, a second checkout installing `orule`, not synced yet. */
@@ -363,10 +372,10 @@ test("k155 codex: a move puts the new checkout's project rules first, once per m
   }
 });
 
-// Asserts: with an inherited CLAUDE_PROJECT_DIR (k150) a move still puts the rules of the checkout
+// Asserts: with a project named by the environment (SKILLETOR_PROJECT_DIR, k150) a move still puts the rules of the checkout
 // moved into first, once, and a session started there gets that checkout's project rules, not
 // those of the project the environment names.
-test("k150 codex: an inherited CLAUDE_PROJECT_DIR does not decide whose project rules come", async () => {
+test("k150 codex: a project named by the environment does not decide whose project rules come", async () => {
   const e = env("codex");
   try {
     const { other, rulesOf } = await codexRuleCheckouts(e);
@@ -385,7 +394,9 @@ test("k150 codex: an inherited CLAUDE_PROJECT_DIR does not decide whose project 
 
 // Asserts: no rules without a move the record shows (a session without one may hold them already),
 // none under Hermes or Claude Code, none from a checkout Codex is no target of, even with a stale
-// file there, and none on a move into the home dir or a directory without the file.
+// file there. A move into the home dir or a directory without the file adds none either; it used
+// to answer {} there, a claim k315 replaces: from a checkout with rules it now says in one line
+// that they do not apply (the next tests).
 test("k155: only a recorded Codex move into a checkout with Codex rules adds rules", async () => {
   const e = env("codex");
   try {
@@ -405,9 +416,10 @@ test("k155: only a recorded Codex move into a checkout with Codex rules adds rul
 
     const plain = join(e.dir, "plain");
     mkdirSync(plain);
-    assert.deepEqual(await e.prompt(plain), {});
-    assert.deepEqual(await e.prompt(e.home), {});
+    assert.deepEqual(await e.prompt(plain), noRules(other, plain));
     assert.deepEqual(await e.prompt(other), onlyRules(other)); // control: back from there
+    assert.deepEqual(await e.prompt(e.home), noRules(other, e.home));
+    assert.deepEqual(await e.prompt(other), onlyRules(other));
 
     const claudeOnly = join(e.dir, "claude-only");
     e.writeJson(join(claudeOnly, ".claude", "skilletor.json"), { targets: ["claude"] });
@@ -420,8 +432,93 @@ test("k155: only a recorded Codex move into a checkout with Codex rules adds rul
   }
 });
 
+// Asserts (k315): a move from a checkout with Codex project rules into one without says so in one
+// line where the rules would stand – ahead of the pending report and the move's own – once per
+// move, a stale rules file of a checkout Codex is no target of counting as none. The next move on,
+// from a place without rules, says nothing, as does the same move without a recorded cwd and under
+// Hermes or Claude Code. Without a user rules file the line does not speak of one.
+test("k315 codex: a move into a checkout without Codex rules says the old rules do not apply, once", async () => {
+  const e = env("codex");
+  try {
+    await codexRuleCheckouts(e);
+    const bare = join(e.dir, "bare");
+    const src = join(e.dir, "src");
+    mkdirSync(join(src, "skills", "foo"), { recursive: true });
+    writeFileSync(join(src, "skills", "foo", "SKILL.md"), SKILL("foo"));
+    e.writeJson(join(bare, ".claude", "skilletor.json"), { targets: ["codex"], install: { skills: ["foo@mine"] } });
+    git(bare, "init", "-q", "-b", "main");
+    const state = new State(e.ctx.stateRoot);
+    state.putPendingReport(bare, { systemMessage: "skilletor: cannot reach source x" });
+
+    const out = await e.prompt(bare);
+    const line = noRules(e.main, bare).hookSpecificOutput.additionalContext;
+    assert.ok(
+      out.hookSpecificOutput?.additionalContext?.startsWith(
+        `${line}\nskilletor: cannot reach source x\nskilletor: in ${bare}:\nskilletor synced items:\n`),
+      JSON.stringify(out),
+    );
+    assert.match(out.systemMessage ?? "", /^skilletor: cannot reach source x; skilletor: 1 item\(s\) updated in /);
+    assert.deepEqual(await e.prompt(bare), {});
+    const plain = join(e.dir, "plain");
+    mkdirSync(plain);
+    assert.deepEqual(await e.prompt(plain), {}); // neither has rules
+
+    const claudeOnly = join(e.dir, "claude-only");
+    e.writeJson(join(claudeOnly, ".claude", "skilletor.json"), { targets: ["claude"] });
+    git(claudeOnly, "init", "-q", "-b", "main");
+    mkdirSync(join(claudeOnly, ".codex"));
+    writeFileSync(join(claudeOnly, ".codex", "skilletor-rules.md"), "stale\n");
+    state.putSessionCwd("s2", e.main);
+    const stale = (await e.prompt(claudeOnly, "s2")).hookSpecificOutput?.additionalContext ?? "";
+    assert.ok(stale.startsWith(noRules(e.main, claudeOnly).hookSpecificOutput.additionalContext), stale);
+    assert.doesNotMatch(JSON.stringify(await e.prompt(plain, "s2")), /do not apply/);
+
+    assert.deepEqual(await e.prompt(plain, "no-record"), {});
+    for (const harness of ["hermes", undefined] as const) {
+      state.putSessionCwd("s3", e.main);
+      assert.deepEqual(await e.prompt(plain, "s3", { ...e.ctx, harness }), {}, String(harness));
+    }
+    state.putSessionCwd("s4", e.main);
+    const bash = { cwd: plain, session_id: "s4", hook_event_name: "PostToolUse", tool_name: "Bash" };
+    assert.deepEqual(await runHook("post-tool-use", bash, { ...e.ctx, harness: undefined }), {});
+
+    rmSync(join(e.home, ".codex", "skilletor-rules.md"));
+    state.putSessionCwd("s5", e.main);
+    assert.deepEqual(await e.prompt(plain, "s5"), noRules(e.main, plain, ""));
+  } finally {
+    e.cleanup();
+  }
+});
+
+// Asserts (k315): the line comes only on evidence. A checkout that is gone from disk (a removed
+// worktree) no longer shows whether it had rules: nothing. A project SKILLETOR_PROJECT_DIR names
+// stays the session's in a directory with nothing to check, and so do its rules: nothing. The
+// line is one line, whatever the directory is called.
+test("k315 codex: no line for a checkout that is gone or still the project; the line is display-safe", async () => {
+  const e = env("codex");
+  try {
+    const { other } = await codexRuleCheckouts(e);
+    const plain = join(e.dir, "plain");
+    mkdirSync(plain);
+    assert.deepEqual(await e.prompt(plain, "s1", { ...e.ctx, projectDir: e.main }), {});
+
+    await e.prompt(other);
+    rmSync(other, { recursive: true });
+    assert.deepEqual(await e.prompt(plain), {});
+
+    if (process.platform === "win32") return; // no newline in a file name there
+    const odd = join(e.dir, "odd\nname");
+    mkdirSync(odd);
+    new State(e.ctx.stateRoot).putSessionCwd("s2", e.main);
+    assert.deepEqual(await e.prompt(odd, "s2"), noRules(e.main, odd.replace("\n", "\\n")));
+  } finally {
+    e.cleanup();
+  }
+});
+
 // Asserts: a move whose sync fails still delivers the last good rules, the failure as the line;
-// a rules file that cannot be read costs one line and nothing else, and is not tried again on the
+// a rules file that cannot be read costs one line and nothing else – not k315's either, since the
+// checkout does have rules, which the warning names – and is not tried again on the
 // next prompt.
 test("k155 codex: a failed sync delivers the last good rules; an unreadable rules file is one warning line", async () => {
   const e = env("codex");

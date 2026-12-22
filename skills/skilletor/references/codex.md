@@ -97,9 +97,11 @@ project scope up to date first, and the turn waits for it (up to 30 s). A tool c
 After an app-server move the items are on disk, and that prompt's context begins with the
 checkout's project rules, which replace those of the checkout the session came from; if their
 text is cut (Codex shortens a long prompt context in the middle), read the
-`.codex/skilletor-rules.md` it names. A checkout without Codex rules adds nothing to the
-context; the previous checkout's project rules do not apply there either. Codex lists a new
-skill only from the next session: until then read `.agents/skills/<name>/SKILL.md` there.
+`.codex/skilletor-rules.md` it names. After a move into a place without Codex project rules
+(a checkout, a plain directory, the home directory) the context begins with one line saying the
+earlier project rules do not apply there — nothing if the checkout left had none; user rules
+still apply. Codex lists a new skill only from the next session: until then read
+`.agents/skills/<name>/SKILL.md` there.
 
 ## Hook trust
 

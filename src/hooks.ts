@@ -11,11 +11,13 @@
 // k150): CLAUDE_PROJECT_DIR stays where the session started, so the git top level of the input's
 // cwd stands in for it when that is another checkout with a skilletor project of its own.
 //
-// The same hooks serve Codex (spec §14.5). Codex sets no CLAUDE_PROJECT_DIR, so
-// without a project dir the git top level of the input's cwd (else cwd) is used.
+// The same hooks serve Codex (spec §14.5). Codex sets no CLAUDE_PROJECT_DIR, and one inherited
+// from a Claude Code shell is ignored (k316, `hookContext` in cli.ts), so without a
+// SKILLETOR_PROJECT_DIR the git top level of the input's cwd (else cwd) is used.
 // With host `codex` (`hook <event> codex`, the Codex plugin's hooks file) SessionStart also
 // injects the Codex rules files, ahead of its report (spec §14.8), and UserPromptSubmit the
-// project one of a checkout the session moved into (k155). The Hermes plugin runs the
+// project one of a checkout the session moved into (k155), or one line where the move ended the
+// old one's and brought none (k315). The Hermes plugin runs the
 // same two events with host `hermes` and hands the output on (spec §16.4); while
 // `hermes` is no target, its SessionStart answer says how to opt in (spec §16.2).
 //
@@ -255,11 +257,26 @@ function withCodexRules(out: HookOutput, files: string[], eventName: string, not
 /** The answer to the prompt that moved a Codex session into the checkout `root` (k155, spec
  *  §14.8): that checkout's project rules first – the user's are in the context since SessionStart.
  *  Codex cuts a long prompt context in its middle, so the line after them names the file. */
-function withMovedCodexRules(out: HookOutput, root: string, ctx: HookContext): HookOutput {
+function withMovedCodexRules(out: HookOutput, { left, root }: Entered, ctx: HookContext): HookOutput {
   const files = codexRulesFiles({ ...ctx, projectDir: root }, "project");
+  if (files.length === 0) return withoutCodexRules(out, left, root, ctx);
   const note = `skilletor: the rules above are the project rules of ${root}; they replace the project rules of the ` +
     `checkout this session came from. If their text is cut, read ${files.join(", ")}`;
   return withCodexRules(out, files, "UserPromptSubmit", displaySafe(note));
+}
+
+/** The same for a `root` without Codex project rules – a checkout, a plain directory, the home
+ *  dir (k315): the rules of the checkout `left` are still in the context, so one line in their
+ *  place says that they do not apply. Nothing when `left` has none either, which is also how a
+ *  removed worktree reads, or when it is still the session's project: a SKILLETOR_PROJECT_DIR
+ *  that names it, with nothing to check at `root` (`workingProject`). */
+function withoutCodexRules(out: HookOutput, left: string, root: string, ctx: HookContext): HookOutput {
+  if (ctx.projectDir !== undefined && samePath(ctx.projectDir, left)) return out;
+  if (codexRulesFiles({ ...ctx, projectDir: left }, "project").length === 0) return out;
+  const user = codexRulesFiles(ctx, "user").length ? " The user rules still apply." : "";
+  const line = displaySafe(`skilletor: the project rules of ${left} do not apply in ${root}; no project rules replace them.${user}`);
+  const report = out.hookSpecificOutput?.additionalContext;
+  return { ...out, hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: report ? `${line}\n${report}` : line } };
 }
 
 async function checkAndSync(input: HookInput, ctx: HookContext): Promise<HookOutput> {
@@ -490,6 +507,12 @@ function recordSessionCwd(input: HookInput, ctx: HookContext): void {
   }
 }
 
+/** A move into another checkout or directory: the project root the session left, and the new one. */
+interface Entered {
+  left: string;
+  root: string;
+}
+
 /**
  * A move a hook sees only as the session's cwd (spec §8): Codex's and Hermes' prompt hook – a
  * session there moves only between turns, and that hook is the first to see the new cwd,
@@ -498,12 +521,12 @@ function recordSessionCwd(input: HookInput, ctx: HookContext): void {
  * same cwd again asks nothing; another goes to the move core, which tells a move within one
  * checkout from one into another. A move that answered for its checkout marks it checked, so the
  * interval check starts no second sync of it beside this one. Under Codex the result names the
- * checkout the session `entered` from another one its record shows, whatever the move did there:
- * its rules are not in the context yet (k155).
+ * checkout the session `entered` and the one its record shows it left, whatever the move did there:
+ * the new one's rules are not in the context yet (k155), the old one's still are (k315).
  */
 async function sessionMove(
   input: HookInput, ctx: HookContext, state: State, event: Pick<CheckoutMove, "eventName" | "lockUntilDeadline">,
-): Promise<{ out: HookOutput; entered?: string }> {
+): Promise<{ out: HookOutput; entered?: Entered }> {
   const cwd = text(input.cwd);
   if (cwd === undefined) return { out: {} };
   const session = sessionOf(input);
@@ -518,7 +541,8 @@ async function sessionMove(
   }
   if (ctx.harness !== "codex" || last === undefined) return { out };
   const root = projectRootOf(cwd);
-  return samePath(projectRootOf(last), root) ? { out } : { out, entered: root };
+  const left = projectRootOf(last);
+  return samePath(left, root) ? { out } : { out, entered: { left, root } };
 }
 
 /** A pending report and a move's answer as one (k149): both lines, and – when either has a

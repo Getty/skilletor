@@ -15019,10 +15019,23 @@ ${report}` : rules };
   }
   return result;
 }
-function withMovedCodexRules(out, root, ctx) {
+function withMovedCodexRules(out, { left, root }, ctx) {
   const files = codexRulesFiles({ ...ctx, projectDir: root }, "project");
+  if (files.length === 0)
+    return withoutCodexRules(out, left, root, ctx);
   const note = `skilletor: the rules above are the project rules of ${root}; they replace the project rules of the ` + `checkout this session came from. If their text is cut, read ${files.join(", ")}`;
   return withCodexRules(out, files, "UserPromptSubmit", displaySafe(note));
+}
+function withoutCodexRules(out, left, root, ctx) {
+  if (ctx.projectDir !== undefined && samePath(ctx.projectDir, left))
+    return out;
+  if (codexRulesFiles({ ...ctx, projectDir: left }, "project").length === 0)
+    return out;
+  const user = codexRulesFiles(ctx, "user").length ? " The user rules still apply." : "";
+  const line = displaySafe(`skilletor: the project rules of ${left} do not apply in ${root}; no project rules replace them.${user}`);
+  const report = out.hookSpecificOutput?.additionalContext;
+  return { ...out, hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: report ? `${line}
+${report}` : line } };
 }
 async function checkAndSync(input, ctx) {
   const budgetDeadline = Date.now() + MOVE_DEADLINE_MS;
@@ -15188,7 +15201,8 @@ async function sessionMove(input, ctx, state, event) {
   if (ctx.harness !== "codex" || last === undefined)
     return { out };
   const root = projectRootOf(cwd);
-  return samePath(projectRootOf(last), root) ? { out } : { out, entered: root };
+  const left = projectRootOf(last);
+  return samePath(left, root) ? { out } : { out, entered: { left, root } };
 }
 function joined(pending, moved) {
   const says = (o) => Boolean(o?.systemMessage || o?.hookSpecificOutput?.additionalContext);
@@ -15739,7 +15753,8 @@ function setupFailed(err) {
 }
 function hookContext(harness) {
   const home = os2.homedir();
-  const projectDir = process.env.SKILLETOR_PROJECT_DIR || process.env.CLAUDE_PROJECT_DIR || undefined;
+  const hostProject = harness === "codex" ? undefined : process.env.CLAUDE_PROJECT_DIR;
+  const projectDir = process.env.SKILLETOR_PROJECT_DIR || hostProject || undefined;
   const ctx = {
     home,
     projectDir,

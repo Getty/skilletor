@@ -165,7 +165,10 @@ Use kubectl carefully.
   project rules file comes first in the prompt's context, once per move, followed by a line
   saying that these rules replace those of the checkout the session came from. Codex cuts a
   long prompt context (about 2,500 tokens) in the middle, so that line also names the file to
-  read.
+  read. Where a move ends in a place without Codex project rules — a checkout, a plain
+  directory, your home directory — the context begins with one line instead, saying that the
+  project rules of the checkout it left do not apply there; there is no line if that checkout
+  had none or is gone from disk.
 - **The pointer.** `AGENTS.md` gets only a fixed block telling Codex to read the rules file
   when the hook's message is gone (after compaction, say). Its text never changes, so it
   appears in a diff only when a scope gains its first Codex rule or loses its last one:
@@ -235,6 +238,7 @@ the model with that same prompt.
   (`ln -s ~/src/skilletor/bin/skilletor ~/.local/bin/skilletor`) or an alias
   (`alias skilletor=~/src/skilletor/bin/skilletor`) — `dist/` is committed, no `bun install`
   needed; the launcher follows its own symlinks to find it.
-- Codex sets no `CLAUDE_PROJECT_DIR`; the hook takes the git top level of the session's
+- Codex sets no `CLAUDE_PROJECT_DIR`, and the hook ignores one that Codex inherited from a
+  Claude Code shell it was started from; it takes the git top level of the session's
   working directory as the project root, so a session started in a subdirectory still
   finds `<repo>/.claude/skilletor.json`.

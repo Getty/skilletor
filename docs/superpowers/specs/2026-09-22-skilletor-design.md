@@ -1385,9 +1385,11 @@ the project is a directory below its git top level; a `cwd` with nothing to chec
 foreign repository, a submodule without a config), or the session's own project would go
 unchecked for it; a `cwd` that is missing, relative or gone, or that git cannot place. A `cwd`
 equal to the project runs no git. The project left behind is checked again once the session works
-there again, and a report pending for it waits for a prompt there. The rule is the same under
-every host: Codex started from a Claude Code shell inherits the variable (the Hermes plugin
-drops it, §16.4). `hook __sync-background` keeps the project it is started with.
+there again, and a report pending for it waits for a prompt there. `CLAUDE_PROJECT_DIR`
+counts under the host `claude-code` only: Codex or Hermes started from a Claude Code shell
+inherits it, naming that shell's project, so the host `codex` ignores it (k316, §14.5) and the
+Hermes plugin drops it (§16.4). A `SKILLETOR_PROJECT_DIR` takes its place under every host, by
+the same rule. `hook __sync-background` keeps the project it is started with.
 
 **A move into another checkout** (k147). Claude Code's hooks name the session's project in
 `CLAUDE_PROJECT_DIR`, which stays where the session started; a session that moves – a `cd` into
@@ -1475,7 +1477,8 @@ it beside this one; one whose lock already matches leaves the interval check as 
 answer and a pending report come as one: both lines, and both in the context – Codex and the
 Hermes plugin hand the model the context, its first line naming the checkout. Under Codex a move
 from a recorded cwd into another checkout also puts that checkout's project rules file first in
-the context, whether or not anything was synced (k155, §14.8). Under Hermes
+the context, whether or not anything was synced (k155, §14.8), and a move into a place without
+one, a line that the old checkout's rules do not apply there (k315). Under Hermes
 (k152) a move that added or updated a skill Hermes loads – its own copy, or the Codex copy in
 `.agents/skills` – ends its line with `— if Hermes does not trust this project yet: hermes
 skills trust <dir>` and its context with that command as the user's to run: Hermes loads
@@ -1909,10 +1912,12 @@ once per target and names the targets in the scope header when they are not just
   the missing `CwdChanged`, an event Codex does not have, and the missing `PostToolUse` –
   Codex's Bash `cd` never moves the hook `cwd` (§8). Its `UserPromptSubmit` syncs a checkout
   the session moved into, awaited (§8).
-- Codex does not set `CLAUDE_PROJECT_DIR` (one inherited from a Claude Code shell: §8, k150). The
-  hook then takes the git top level of the
+- Codex does not set `CLAUDE_PROJECT_DIR`; one inherited from a Claude Code shell is ignored
+  under the host `codex` (k316), or a session in a repository without a skilletor config would
+  sync that shell's project and get its rules. The hook takes the git top level of the
   hook input's `cwd` (else `cwd` itself) as the project root, so a session started in a
-  subdirectory still finds `<repo>/.claude/skilletor.json`.
+  subdirectory still finds `<repo>/.claude/skilletor.json`. `SKILLETOR_PROJECT_DIR` is
+  honoured (§8): the background sync a prompt starts gets its project through it.
 - Plugin hooks run in Codex only after the user trusts them (`/hooks`). Codex cannot put a
   plugin's `bin/` on `PATH`; a separately installed CLI may still be there and is usable.
   Otherwise use the plugin launcher by absolute path (`bin/skilletor`, which runs the getty-bun starter).
@@ -2049,11 +2054,19 @@ Its commands pass the host `codex`; the `SessionStart` handler uses the matcher
   - Once per move: the same cwd again, a move within one checkout, and a session without a
     recorded cwd (its rules may be in the context already) add nothing. Moving back into an
     earlier checkout injects again, so the rules that count now come last.
+  - A move into a place without such a file (k315) – a checkout, a directory without a skilletor
+    config, the home dir – would leave the old checkout's rules in the context unchallenged. When
+    the checkout left has a project rules file under the same conditions, one line stands where
+    the rules would: `skilletor: the project rules of <old> do not apply in <new>; no project
+    rules replace them. The user rules still apply.` – the last sentence only while there is a
+    user rules file. No line when the old checkout is gone from disk (nothing shows whether it had
+    rules), nor when `SKILLETOR_PROJECT_DIR` keeps it the session's project (§8).
   - `UserPromptSubmit` has no `"additionalContextLimit": 0`, so Codex cuts a context over its
     default limit in the middle (Measured, below); hence the line with the path. Setting the key
     would deliver long rules whole, but any change of `hooks/codex-hooks.json` makes every user
     trust the hook again.
-  - A file that cannot be read is one warning line, as at `SessionStart`.
+  - A file that cannot be read is one warning line, as at `SessionStart`, and no line of the
+    kind above: the checkout has rules, and the warning names their file.
 - With the host `claude-code` (the default) nothing changes.
 
 **Pointer in `AGENTS.md`.** Each scope whose rules file exists keeps one managed block in
