@@ -88,8 +88,9 @@ for (const fails of [false, true]) {
       killed.push(pid);
       while (!existsSync(pidFile) || !readFileSync(pidFile, "utf8").endsWith("\n")) await sleep(10); // a busy host
       if (fails) throw new Error("no taskkill");
-      process.kill(pids()[1], "SIGKILL");
+      // the wrapper first: once its child is gone, its `wait` returns and it may exit 0 by itself
       process.kill(pid, "SIGKILL");
+      process.kill(pids()[1], "SIGKILL");
     };
 
     const started = Date.now();

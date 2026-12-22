@@ -616,8 +616,9 @@ test("k302: endTree settles a run once its tree is gone, and after the grace whe
   const ended = await wrapper("ended");
   let start = Date.now();
   endTree(ended.child, async (pid) => {
-    process.kill(ended.held, "SIGKILL");
+    // the wrapper first: once its child is gone, its `wait` returns and it may exit 0 by itself
     process.kill(pid, "SIGKILL");
+    process.kill(ended.held, "SIGKILL");
   }, 10_000);
   assert.ok(await ended.settled, "a killed run fails");
   assert.ok(Date.now() - start < 5_000, `settled after ${Date.now() - start} ms: the pipes stayed open`);
