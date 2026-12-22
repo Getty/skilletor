@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { hostname } from "node:os";
 import { dirname, join } from "node:path";
 import { makeTmpDir } from "./helpers/tmp.ts";
@@ -638,23 +638,48 @@ test("k81: a run whose owner-less dir was broken and taken does not hold the loc
 });
 
 test("k81: a holder running past the stale age refreshes its lock and is not joined", async () => {
-  // Asserts: a holder that runs for more than twice the stale age keeps its lock fresh
-  // (refreshMs), so a waiter that arrives meanwhile enters only after the holder left.
+  // Asserts: a holder whose lock was taken longer ago than the stale age keeps it, since it
+  // goes on refreshing it: a waiter arriving then is kept out, and one enters only after the
+  // holder left. The lock is aged by hand, so the stale age can be a long one: waiter and
+  // heartbeat share this event loop, so a stall past a short stale age would let the waiter
+  // judge the lock before the overdue refresh ran (k319).
   const tmp = makeTmpDir();
+  const timings = { staleMs: 60_000, refreshMs: 20 };
+  const owner = join(tmp.dir, LOCK, "owner.json");
+  const events: string[] = [];
+  let entered!: () => void;
+  const aIn = new Promise<void>((r) => (entered = r));
+  let openGate!: () => void;
+  const gate = new Promise<void>((r) => (openGate = r));
+  const state = new State(tmp.dir);
+  const a = state.withLock(async () => {
+    events.push("enter-a");
+    entered();
+    await gate;
+    events.push("exit-a");
+  }, timings);
   try {
-    const state = new State(tmp.dir);
-    const timings = { staleMs: 200, refreshMs: 20, timeoutMs: 3000 };
-    const events: string[] = [];
-    const a = state.withLock(async () => {
-      events.push("enter-a");
-      await delay(450);
-      events.push("exit-a");
-    }, timings);
-    await delay(50);
+    await Promise.race([aIn, a]);
+    const stale = () => Date.now() - statSync(owner).mtimeMs > timings.staleMs;
+    for (const round of ["first", "second"]) { // twice: one refresh is not a heartbeat
+      const then = new Date(Date.now() - 2 * timings.staleMs);
+      writeFileSync(owner, JSON.stringify({ ...JSON.parse(readFileSync(owner, "utf8")), at: then.getTime() }));
+      utimesSync(owner, then, then);
+      assert.equal(stale(), true, "the lock is aged past the stale age");
+      // Counted in turns of the event loop, not in time: a stall costs one of them.
+      for (let turn = 0; stale() && turn < 300; turn++) await delay(10);
+      assert.equal(stale(), false, `the holder refreshed its lock, ${round} time`);
+    }
+    await assert.rejects(
+      () => state.withLock(() => { events.push("enter-early"); }, { ...timings, timeoutMs: 100 }),
+      /timed out acquiring sync lock/, "a waiter is kept out while the holder runs");
     const b = state.withLock(() => { events.push("enter-b"); }, timings);
+    openGate();
     await Promise.all([a, b]);
     assert.deepEqual(events, ["enter-a", "exit-a", "enter-b"]);
   } finally {
+    openGate(); // a failed assertion leaves no holder behind
+    await Promise.allSettled([a]);
     tmp.cleanup();
   }
 });
