@@ -1,0 +1,14 @@
+---
+class: standard
+created: 2026-12-22T22:49:49Z
+id: 321
+priority: low
+status: backlog
+tags:
+- lock
+title: 'sync lock: a waiter suspended between stat and clock read can judge a live
+  lock stale'
+updated: 2026-12-22T22:49:49Z
+---
+
+From reading only, seen during k319. judge() in src/state.ts takes Date.now() after its statSync. A waiter process stopped alone for more than the stale age (5 min) exactly between the two sees a live, refreshed lock as stale and breaks it. The limit in spec section 6.5 names only a stalled holder. Candidate fix: read the clock before the stat, with a regression test. The gap between the judgement and the rename is a separate window: check it too. Done: reproduced and fixed, or the limit in the spec names the waiter as well.
