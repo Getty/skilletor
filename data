@@ -1,0 +1,27 @@
+---
+class: standard
+completed: 2026-12-22T22:48:44Z
+created: 2026-12-22T20:56:03Z
+id: 319
+priority: medium
+started: 2026-12-22T22:32:21Z
+status: done
+tags:
+- tests
+- windows
+- flaky
+title: 'Windows CI: k81 test ''a holder running past the stale age'' is timing-sensitive'
+updated: 2026-12-22T22:49:15Z
+---
+
+CI run 51166030059 attempt 1 on c914fd4, windows-latest: test/state.test.ts:656 saw enter-a, enter-b, exit-a. The commits of that push touch neither src/state.ts nor this test. The case took 745 ms instead of about 450 ms, so the runner stalled; holder and waiter share one process, and the test's staleMs is 200 ms. Likely (from reading, not reproduced): after a stall over 200 ms the waiter's timer runs before the holder's heartbeat and judges the record stale. With the default staleMs of 300 s this needs a stall of minutes. Done: reproduce with a forced stall, then either give the test a wider margin or a clock seam, without losing its assertion (a holder past the stale age keeps its lock).
+
+2026-12-22 22:41 Cause, measured (Bun 1.4.5, Linux; old case in a copy, one synchronous stall of the event loop at varying points): 0 of 57 start points fail with stalls of 0/100/150 ms, 6/57 at 190 ms, 22/57 at 210 ms, 19/57 at 300 ms. Overdue timers run in order of due time, so after a stall past staleMs (200) it depends on whose timer was due first: waiter's poll first -> it judges the record stale at age ~300 ms and breaks it (enter-a, enter-b, exit-a); heartbeat first -> correct order. The test's own delay(50) being due before the heartbeat does the same. So the card's guess holds, but only for part of the stalls. The CI run itself was not traced.
+Decision: this is the limit the spec states (a holder stalled past the stale age counts as dead), not a breach; src/ and dist/ untouched.
+Fix: test only. staleMs 60 s; the held lock is aged by hand (mtime and at, token kept) and the refresh awaited in event-loop turns, twice; then a waiter must time out while the holder runs, and another enters only after the holder left.
+Other k81 tests with the same hazard, not changed: 'of two waiters' fails from a stall of about 1 s in its 100 ms window (measured: 800 ms passes, 1100 fails) or 3 s before B starts (2800 passes, 3100 fails); 'one tombstone' from 1 s between two runs (800 passes, 1100 fails); 'younger than the grace period' from about 2 s (1800 passes, 2100 fails). 'a live owner ...' needs about 19 s (read, not measured).
+Also seen, read only: judge() takes the clock after its stat, so a waiter process stopped alone for over 5 minutes exactly between the two would judge a live lock stale; the spec's limit names only a stalled holder.
+
+2026-12-22 22:41 Done: test/state.test.ts only, src/ and dist/ untouched, no Changes entry. state.test.ts 32 pass / 0 fail repeatedly, typecheck clean, full suite not run. In a copy: passes with 300 ms stalls between all steps (3 runs), with random 300 ms stalls (20 of 20) and with 5 s stalls (1 run); red without the heartbeat, with only one refresh, with judge using at, and with every lock judged stale. Not run on Windows.
+
+2026-12-22 22:48 Committed as 4187dd4 on main (not pushed). Test-only, no Changes entry. Candidate diff sha256 22e864cc matched; typecheck, check-dist and full suite (1593 pass / 0 fail / 20 skip) were run by the dispatching agent, not rerun here.
