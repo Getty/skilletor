@@ -1,0 +1,21 @@
+---
+claimed_at: 2026-12-22T02:48:52Z
+claimed_by: skilletor
+class: standard
+completed: 2026-12-22T02:48:58Z
+created: 2026-12-22T02:45:27Z
+id: 313
+priority: low
+started: 2026-12-22T02:48:58Z
+status: done
+tags:
+- tests
+- flake
+title: 'Tests: stand-in tree kill lets the sh wrapper exit 0 before it is killed (k302,
+  k308 flake)'
+updated: 2026-12-22T02:48:58Z
+---
+
+Seen once in a full run on a loaded host: "k302: endTree settles a run once its tree is gone" failed with "a killed run fails" (err null). The test kills the held child first, then the wrapper; `sh -c "sleep 30 & ...; wait"` returns from wait with status 0, so on a busy host the wrapper ends normally before its SIGKILL. test/probe.test.ts (k308) kills in the same order. Not a defect of endTree. Fix: kill the wrapper first, then its child, in both tests.
+
+2026-12-22 02:48 Committed as 2ba65b1 (tests only, not pushed): both tests now kill the wrapper before its child. Proof: with 200 ms between the two kills the old order failed in both tests, the new one passes.
