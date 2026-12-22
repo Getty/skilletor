@@ -1,0 +1,14 @@
+---
+class: standard
+created: 2026-12-22T22:49:41Z
+id: 320
+priority: low
+status: backlog
+tags:
+- tests
+- flaky
+title: 'Tests: k81 lock tests still fail from an event-loop stall of 1 to 3 s'
+updated: 2026-12-22T22:49:41Z
+---
+
+Follow-up to k319 (test/state.test.ts). Holder and waiter share one event loop, so a runner stall past the stale age breaks a live lock. Measured in a copy with a forced stall: "of two waiters that judged the same lock stale" passes at 800 ms and fails at 1100 ms in its 100 ms window, and fails from about 3 s before B starts; "a broken lock leaves one tombstone" fails from about 1 s between two runs; "an owner-less lock dir younger than the grace period" from about 2 s. "a live owner ..." needs about 19 s (read, not measured). Done: these cases pass with a forced 5 s stall and keep their assertions; the k319 case shows one way (long stale age, lock aged by hand).
