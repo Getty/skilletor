@@ -1060,6 +1060,57 @@ test("k214: source remove refusing a declared name with a newline says so in one
   }
 });
 
+// k314: `add` put its address and `--path` raw into its errors, so a newline in one made the error
+// two lines. Asserts: each refusal of `add` that quotes them – the SpecErrors, the unprobed host,
+// the definition load refuses, `--path` beside a link that names one, and the four for a source
+// already declared – is one line with them escaped, and config and trust stay as they were.
+test("k314: an add error quoting an address or --path with a newline is one line", async () => {
+  const e = env();
+  try {
+    const config = {
+      sources: {
+        dir: { local: "/x/a\u202e\nb" }, git: { git: "https://github.com/Getty/git" }, bad: { git: "https://github.com/Getty/bad", ref: "" },
+      },
+    };
+    e.writeUserCfg(config);
+    const before = readFileSync(e.userCfgPath);
+    const ctx = { ...e.ctx, probe: () => ({}) };
+    const u = e.userCfgPath;
+    const cases: [string, { name?: string; spec: string; paths?: string[] }, string | RegExp, string][] = [
+      ["name", { name: "a\u202e\nb", spec: "/x" }, /^source name "a\\u202e\\nb" is not valid /, "CommandError"],
+      ["owner", { spec: "a\u202e\nb" }, /^cannot resolve "a\\u202e\\nb": GitHub owner "a\\u202e\\nb" may only /, "SpecError"],
+      ["blank", { spec: "\n" }, /^cannot resolve "\\n": empty source; /, "SpecError"],
+      ["file link", { spec: "https://github.com/o/r/blob/a\nb/f" }, /to pin ref "a\\nb"$/, "SpecError"],
+      ["no answer", { spec: "host.tld/a\nb" },
+        `cannot resolve "host.tld/a\\nb": neither https://host.tld/a\\nb (git) nor https://host.tld/a\\nb.tar.gz (tarball) responded`, "SpecError"],
+      ["definition", { name: "web", spec: "http://h/a\nb.tgz" }, /^cannot add http:\/\/h\/a\\nb\.tgz: .*; nothing was changed$/, "CommandError"],
+      ["path", { name: "web", spec: "/x", paths: ["../a\u202e\nb"] }, /^cannot add \/x: .*a\\u202e\\nb.*; nothing was changed$/, "CommandError"],
+      ["link and path", { spec: "https://github.com/o/r/tree/v1/a%0Ab?\n", paths: ["c"] },
+        /^cannot add https:\/\/github\.com\/o\/r\/tree\/v1\/a%0Ab\?\\n with --path: .*"a\\nb"; nothing was changed\. /, "CommandError"],
+      ["other address", { name: "dir", spec: "/y/c\nd", paths: ["p\nq"] },
+        `source "dir" in ${u} is local /x/a\\u202e\\nb, not local /y/c\\nd; nothing was changed. Add it under another name ` +
+          `(skilletor add <name> /y/c\\nd --path p\\nq) or remove the source first (skilletor source remove dir).`, "CommandError"],
+      ["other ref", { name: "git", spec: "https://github.com/Getty/git/tree/v1?\n" }, /with no ref, not ref "v1"; .*\/tree\/v1\?\\n\) or remove /, "CommandError"],
+      ["other path", { name: "git", spec: "https://github.com/Getty/git", paths: ["p\u202e\nq"] },
+        /with no path, not path "p\\u202e\\nq"; .* --path p\\u202e\\nq\) or remove /, "CommandError"],
+      ["kept, refused", { name: "bad", spec: "https://github.com/Getty/bad?\n" }, /^cannot add https:\/\/github\.com\/Getty\/bad\?\\n: .*nothing was changed\. /, "CommandError"],
+    ];
+    for (const [label, args, message, name] of cases) {
+      await assert.rejects(() => cmdAdd(ctx, args), (err: Error) => {
+        assert.equal(err.name, name, `${label}: ${String(err)}`);
+        assert.doesNotMatch(err.message, /[\n\u202e]/, label);
+        if (typeof message === "string") assert.equal(err.message, message, label);
+        else assert.match(err.message, message, label);
+        return true;
+      }, label);
+    }
+    assert.deepEqual(readFileSync(e.userCfgPath), before);
+    assert.equal(existsSync(join(e.ctx.stateRoot, "trust.json")), false, "nothing trusted");
+  } finally {
+    e.cleanup();
+  }
+});
+
 // k114: without a project scope (the project dir is the home dir) there is no other config to
 // name. Asserts: the plain error for the user config, the user config byte-identical.
 test("k114: source remove of an unknown name without a project scope says it is not a configured source", async () => {

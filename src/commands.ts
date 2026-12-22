@@ -8,7 +8,7 @@ import {
   sourceFields, WILDCARD, type BackendKind, type ItemType, type LoadedConfig, type Origin, type SourceDef,
 } from "./config.ts";
 import { BundleError, expandBundle, matchesPattern, sameIdentity, type ForeignEntry } from "./bundles.ts";
-import { resolveSpecProbing, type AsyncProbe, type ResolvedSpec } from "./spec.ts";
+import { resolveSpecProbing, SpecError, type AsyncProbe, type ResolvedSpec } from "./spec.ts";
 import { makeProbe } from "./probe.ts";
 import {
   bundleLabel, servingSource, cacheRootOf, makeBackend, projectDirOf, resolveBackend, sourcesOf, sync, withSyncLock,
@@ -36,8 +36,9 @@ export class CommandError extends Error {
   override name = "CommandError";
 }
 
-/** An error of one line that holds a name from the command line, escaped whole as the CLI's
- *  display lines are: the CLI splits an error at its newlines, and one in the name is none (k214). */
+/** An error of one line that holds a name, an address or a path from the command line, escaped
+ *  whole as the CLI's display lines are: the CLI splits an error at its newlines, and one in
+ *  such a value is none (k214, k314). */
 function lineError(line: string): CommandError {
   return new CommandError(displaySafe(line));
 }
@@ -88,10 +89,13 @@ export async function cmdAdd(
   args: { name?: string; spec: string; project?: boolean; paths?: string[] },
 ): Promise<{ name: string; def: SourceDef; kept: boolean; report: SyncReport }> {
   if (args.name !== undefined && !isSourceName(args.name)) {
-    throw new CommandError(`source name ${JSON.stringify(args.name)} is not valid (${SOURCE_NAME_RULE}); nothing was changed`);
+    throw lineError(`source name ${JSON.stringify(args.name)} is not valid (${SOURCE_NAME_RULE}); nothing was changed`);
   }
   const path = configPath(ctx, Boolean(args.project));
-  const resolved = await resolveSpecProbing(args.spec, ctx.probe ?? makeProbe());
+  const resolved = await resolveSpecProbing(args.spec, ctx.probe ?? makeProbe()).catch((err: unknown) => {
+    // One line too (k314). Here, not in SpecError: a bundle's error keeps the address as the source wrote it.
+    throw err instanceof SpecError ? new SpecError(displaySafe(err.message)) : err;
+  });
   const name = args.name ?? resolved.derivedName;
   let def: SourceDef =
     resolved.kind === "git" ? { git: resolved.value } : resolved.kind === "url" ? { url: resolved.value } : { local: resolved.value };
@@ -99,7 +103,7 @@ export async function cmdAdd(
   const given = args.paths ?? [];
   const pathFlags = given.map((p) => ` --path ${p}`).join("");
   if (given.length > 0 && resolved.path !== undefined) {
-    throw new CommandError(
+    throw lineError(
       `cannot add ${args.spec} with --path: the link already names the directory ${JSON.stringify(resolved.path)}; ` +
         `nothing was changed. Give the directories either in the link or with --path beside a link to the ` +
         `repository or its ref.`,
@@ -108,7 +112,7 @@ export async function cmdAdd(
   const wanted: string | string[] | undefined = resolved.path ?? (given.length === 0 ? undefined : given.length === 1 ? given[0]! : [...given]);
   if (wanted !== undefined) def.path = wanted;
   const invalid = loadRefusal(name, def);
-  if (invalid !== undefined) throw new CommandError(`cannot add ${args.spec}: ${invalid}; nothing was changed`);
+  if (invalid !== undefined) throw lineError(`cannot add ${args.spec}: ${invalid}; nothing was changed`);
 
   const existing = sourceEntry(path, name);
   const kept = existing !== undefined;
@@ -116,7 +120,7 @@ export async function cmdAdd(
     const flag = args.project ? " --project" : "";
     const again = `${args.spec}${pathFlags}${flag}`;
     if (!sameAddress(ctx, name, existing, resolved)) {
-      throw new CommandError(
+      throw lineError(
         `source "${name}" in ${path} is ${addressText(existing)}, not ${resolved.kind} ${resolved.value}; ` +
           `nothing was changed. Add it under another name (skilletor add <name> ${again}) ` +
           `or remove the source first (skilletor source remove ${name}${flag}).`,
@@ -125,7 +129,7 @@ export async function cmdAdd(
     // A spec's ref (k119) is what the user asked for: keeping the entry at another would drop it.
     const has = (existing as Record<string, unknown>).ref;
     if (resolved.ref !== undefined && has !== resolved.ref) {
-      throw new CommandError(
+      throw lineError(
         `source "${name}" in ${path} is ${addressText(existing)} ` +
           `${has === undefined || has === null ? "with no ref" : `with ref ${JSON.stringify(has)}`}, not ref ${JSON.stringify(resolved.ref)}; ` +
           `nothing was changed. Set its "ref" by hand, add it under another name (skilletor add <name> ${again}) ` +
@@ -135,7 +139,7 @@ export async function cmdAdd(
     // So is a spec's path (k126) or --path: the entry would go on offering what lies elsewhere in the repo.
     const lies = (existing as Record<string, unknown>).path;
     if (wanted !== undefined && !samePaths(lies, wanted)) {
-      throw new CommandError(
+      throw lineError(
         `source "${name}" in ${path} is ${addressText(existing)} ` +
           `${lies === undefined ? "with no path" : `with path ${JSON.stringify(lies)}`}, not path ${JSON.stringify(wanted)}; ` +
           `nothing was changed. Set its "path" by hand, add it under another name (skilletor add <name> ${again}) ` +
@@ -145,7 +149,7 @@ export async function cmdAdd(
     // Kept as written, so checked as load reads it: an entry the sync would refuse is not trusted.
     const refused = loadRefusal(name, existing, path);
     if (refused !== undefined) {
-      throw new CommandError(
+      throw lineError(
         `cannot add ${args.spec}: ${refused}; nothing was changed. Source "${name}" there already has this address: ` +
           `fix its entry by hand, or remove it (skilletor source remove ${name}${flag}).`,
       );

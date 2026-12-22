@@ -14304,10 +14304,12 @@ function load(ctx) {
 var TYPE_DIR2 = { skill: "skills", agent: "agents", rule: "rules" };
 async function cmdAdd(ctx, args) {
   if (args.name !== undefined && !isSourceName(args.name)) {
-    throw new CommandError(`source name ${JSON.stringify(args.name)} is not valid (${SOURCE_NAME_RULE}); nothing was changed`);
+    throw lineError(`source name ${JSON.stringify(args.name)} is not valid (${SOURCE_NAME_RULE}); nothing was changed`);
   }
   const path = configPath(ctx, Boolean(args.project));
-  const resolved = await resolveSpecProbing(args.spec, ctx.probe ?? makeProbe());
+  const resolved = await resolveSpecProbing(args.spec, ctx.probe ?? makeProbe()).catch((err) => {
+    throw err instanceof SpecError ? new SpecError(displaySafe(err.message)) : err;
+  });
   const name = args.name ?? resolved.derivedName;
   let def = resolved.kind === "git" ? { git: resolved.value } : resolved.kind === "url" ? { url: resolved.value } : { local: resolved.value };
   if (resolved.ref !== undefined)
@@ -14315,33 +14317,33 @@ async function cmdAdd(ctx, args) {
   const given = args.paths ?? [];
   const pathFlags = given.map((p) => ` --path ${p}`).join("");
   if (given.length > 0 && resolved.path !== undefined) {
-    throw new CommandError(`cannot add ${args.spec} with --path: the link already names the directory ${JSON.stringify(resolved.path)}; ` + `nothing was changed. Give the directories either in the link or with --path beside a link to the ` + `repository or its ref.`);
+    throw lineError(`cannot add ${args.spec} with --path: the link already names the directory ${JSON.stringify(resolved.path)}; ` + `nothing was changed. Give the directories either in the link or with --path beside a link to the ` + `repository or its ref.`);
   }
   const wanted = resolved.path ?? (given.length === 0 ? undefined : given.length === 1 ? given[0] : [...given]);
   if (wanted !== undefined)
     def.path = wanted;
   const invalid = loadRefusal(name, def);
   if (invalid !== undefined)
-    throw new CommandError(`cannot add ${args.spec}: ${invalid}; nothing was changed`);
+    throw lineError(`cannot add ${args.spec}: ${invalid}; nothing was changed`);
   const existing = sourceEntry(path, name);
   const kept = existing !== undefined;
   if (kept) {
     const flag = args.project ? " --project" : "";
     const again = `${args.spec}${pathFlags}${flag}`;
     if (!sameAddress(ctx, name, existing, resolved)) {
-      throw new CommandError(`source "${name}" in ${path} is ${addressText(existing)}, not ${resolved.kind} ${resolved.value}; ` + `nothing was changed. Add it under another name (skilletor add <name> ${again}) ` + `or remove the source first (skilletor source remove ${name}${flag}).`);
+      throw lineError(`source "${name}" in ${path} is ${addressText(existing)}, not ${resolved.kind} ${resolved.value}; ` + `nothing was changed. Add it under another name (skilletor add <name> ${again}) ` + `or remove the source first (skilletor source remove ${name}${flag}).`);
     }
     const has = existing.ref;
     if (resolved.ref !== undefined && has !== resolved.ref) {
-      throw new CommandError(`source "${name}" in ${path} is ${addressText(existing)} ` + `${has === undefined || has === null ? "with no ref" : `with ref ${JSON.stringify(has)}`}, not ref ${JSON.stringify(resolved.ref)}; ` + `nothing was changed. Set its "ref" by hand, add it under another name (skilletor add <name> ${again}) ` + `or remove the source first (skilletor source remove ${name}${flag}).`);
+      throw lineError(`source "${name}" in ${path} is ${addressText(existing)} ` + `${has === undefined || has === null ? "with no ref" : `with ref ${JSON.stringify(has)}`}, not ref ${JSON.stringify(resolved.ref)}; ` + `nothing was changed. Set its "ref" by hand, add it under another name (skilletor add <name> ${again}) ` + `or remove the source first (skilletor source remove ${name}${flag}).`);
     }
     const lies = existing.path;
     if (wanted !== undefined && !samePaths(lies, wanted)) {
-      throw new CommandError(`source "${name}" in ${path} is ${addressText(existing)} ` + `${lies === undefined ? "with no path" : `with path ${JSON.stringify(lies)}`}, not path ${JSON.stringify(wanted)}; ` + `nothing was changed. Set its "path" by hand, add it under another name (skilletor add <name> ${again}) ` + `or remove the source first (skilletor source remove ${name}${flag}).`);
+      throw lineError(`source "${name}" in ${path} is ${addressText(existing)} ` + `${lies === undefined ? "with no path" : `with path ${JSON.stringify(lies)}`}, not path ${JSON.stringify(wanted)}; ` + `nothing was changed. Set its "path" by hand, add it under another name (skilletor add <name> ${again}) ` + `or remove the source first (skilletor source remove ${name}${flag}).`);
     }
     const refused = loadRefusal(name, existing, path);
     if (refused !== undefined) {
-      throw new CommandError(`cannot add ${args.spec}: ${refused}; nothing was changed. Source "${name}" there already has this address: ` + `fix its entry by hand, or remove it (skilletor source remove ${name}${flag}).`);
+      throw lineError(`cannot add ${args.spec}: ${refused}; nothing was changed. Source "${name}" there already has this address: ` + `fix its entry by hand, or remove it (skilletor source remove ${name}${flag}).`);
     }
     def = entryDef(existing);
   } else {
