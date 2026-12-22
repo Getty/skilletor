@@ -14237,24 +14237,38 @@ function status(given, opts = {}) {
 import { dirname as dirname6, join as join16 } from "path";
 
 // src/probe.ts
-import { execFileSync as execFileSync3 } from "child_process";
+import { spawn } from "child_process";
 import { statSync as statSync6 } from "fs";
 import { fileURLToPath } from "url";
-function makeProbe(timeoutMs = 5000) {
+function makeProbe(timeoutMs = 5000, endGit = END_TREE ? endTree : undefined) {
   return async (baseUrl) => {
     try {
-      execFileSync3("git", ["ls-remote", "--", baseUrl], {
-        stdio: "ignore",
-        timeout: timeoutMs,
-        windowsHide: true,
-        env: gitEnv()
-      });
-      return { git: true };
+      if (await gitAnswers(baseUrl, timeoutMs, endGit))
+        return { git: true };
     } catch {}
     if (await headOk(`${baseUrl}.tar.gz`, timeoutMs))
       return { tarball: true };
     return {};
   };
+}
+function gitAnswers(url, timeoutMs, endGit) {
+  return new Promise((done, fail) => {
+    const child = spawn("git", ["ls-remote", "--", url], {
+      stdio: "ignore",
+      ...endGit ? {} : { timeout: timeoutMs },
+      windowsHide: true,
+      env: gitEnv()
+    });
+    const timer = endGit && setTimeout(() => endGit(child), timeoutMs);
+    child.on("error", (err) => {
+      clearTimeout(timer);
+      fail(err);
+    });
+    child.on("exit", (code) => {
+      clearTimeout(timer);
+      done(code === 0);
+    });
+  });
 }
 async function headOk(url, timeoutMs) {
   try {
@@ -14855,7 +14869,7 @@ function installedSet(ctx, config) {
 }
 
 // src/hooks.ts
-import { execFileSync as execFileSync4, spawn } from "child_process";
+import { execFileSync as execFileSync3, spawn as spawn2 } from "child_process";
 import { existsSync as existsSync12, mkdirSync as mkdirSync5, readFileSync as readFileSync13, writeFileSync as writeFileSync4 } from "fs";
 import { join as join17, resolve as resolvePath7 } from "path";
 var HOST_EVENTS = {
@@ -14898,7 +14912,7 @@ function toOutput(report, eventName, where) {
 }
 function projectRootOf(cwd) {
   try {
-    const top = execFileSync4("git", ["-C", cwd, "rev-parse", "--show-toplevel"], {
+    const top = execFileSync3("git", ["-C", cwd, "rev-parse", "--show-toplevel"], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
       timeout: 2000,
@@ -15208,7 +15222,7 @@ var BUN_DROPPED_ENV = [
   "NODE_COMPILE_CACHE",
   "BUN_INTERNAL_WEBVIEW_HOST"
 ];
-function defaultBackground(ctx, spawnChild = spawn) {
+function defaultBackground(ctx, spawnChild = spawn2) {
   if (!ctx.binPath)
     return;
   const env = { ...process.env, SKILLETOR_PROJECT_DIR: ctx.projectDir ?? "" };

@@ -40,8 +40,10 @@ const STOPS: readonly string[] = ["SIGTERM", "SIGINT", "SIGHUP"];
  *  its own, tied to it by nothing (git-wrapper.c: CreateProcess, inherited handles, a wait).
  *  execFile's timeout ends only the wrapper and settles at once: the real git ran on, its
  *  connection open, and a freed `check` slot let a ninth one start (k302). There a time limit
- *  ends the whole tree instead (`endTree`). */
-const END_TREE = process.platform === "win32";
+ *  ends the whole tree instead (`endTree`), here and in `add`'s probe (probe.ts, k308). The
+ *  git calls elsewhere (engine.ts, gitignore.ts, hooks.ts) stay synchronous, without it: they
+ *  read local repositories, never the network, so a git left behind ends on its own. */
+export const END_TREE = process.platform === "win32";
 
 /** How long a run whose tree was ended waits for git's output pipes to close before it gives
  *  up on them (`endTree`). */
@@ -74,7 +76,8 @@ class CacheRejected extends Error {}
  *  closed by the time the run fails (k302). `killTree` ends the tree while its root still lives
  *  to name it (Windows: `taskkill /T`); should it fail, the root at least is killed. The run
  *  settles once git's output pipes close – the last process holding them is gone – or after
- *  `graceMs`, when they are given up, so a process that escaped the kill cannot hold it.
+ *  `graceMs`, when they are given up, so a process that escaped the kill cannot hold it. A run
+ *  without pipes (the probe's) settles when the root exits.
  *  Parameters so a test can drive it where there is no taskkill. */
 export function endTree(
   child: ChildProcess,

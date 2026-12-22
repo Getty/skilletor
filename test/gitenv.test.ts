@@ -198,8 +198,7 @@ test("k278: the add probe takes a file: address for a tarball only when the file
   assert.deepEqual(await probe(pathToFileURL(base).href), { tarball: true });
 });
 
-// The child the HTTP probe tests below ask. Out of process: the probe's `git ls-remote` runs
-// synchronously and would starve a server in this event loop until its timeout. git's
+// The child the HTTP probe tests below ask, out of process like a real remote. git's
 // `info/refs` gets 404, so ls-remote falls through to the HEAD; `/__log` lists what came in.
 const PROBE_SERVER = `
 const seen = [];

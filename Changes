@@ -1,6 +1,9 @@
 Revision history for skilletor and Skilletor, its Perl distribution
 
 {{$NEXT}}
+  - On Windows, skilletor add ends the real git behind Git for Windows'
+    wrapper when its probe of a generic host runs into the time limit, so
+    no git is left running and connected.
   - skilletor add and source remove report a "sources" that is not an
     object as the config error it is, before anything is written, instead
     of reading a list as sources; add no longer replaces "sources": null.
