@@ -1,0 +1,14 @@
+---
+class: standard
+created: 2026-12-22T20:35:50Z
+id: 317
+priority: low
+status: backlog
+tags:
+- codex
+- hooks
+title: 'Codex: a move out of a removed worktree does not say its rules no longer apply'
+updated: 2026-12-22T20:35:50Z
+---
+
+Left over from k315. The line that the old project rules do not apply comes only when the rules file of the checkout left is still on disk. After a worktree is removed, nothing shows whether it had Codex rules, so a session that moves from it into a place without rules keeps them in the context unchallenged (into a checkout with rules the replacing line comes as usual). Proposal: record with the session cwd (state, putSessionCwd) whether the checkout had Codex project rules, and use that when it is gone. Low: Codex moves only between turns, by an app-server turn with a new cwd.
