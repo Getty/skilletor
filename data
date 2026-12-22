@@ -1,0 +1,21 @@
+---
+class: standard
+completed: 2026-12-22T20:30:37Z
+created: 2026-12-22T02:49:49Z
+id: 316
+priority: low
+started: 2026-12-22T20:15:21Z
+status: done
+tags:
+- codex
+- hooks
+title: Codex started from a Claude Code shell in a repo without skilletor.json gets
+  the inherited project rules
+updated: 2026-12-22T20:30:37Z
+---
+
+Found in k150, older than it. Codex inherits CLAUDE_PROJECT_DIR from a Claude Code shell; in a repository without .claude/skilletor.json SessionStart keeps the inherited project and injects its rules. The Hermes plugin drops both variables before its hooks (PROJECT_VARS). Proposal: under the host codex ignore CLAUDE_PROJECT_DIR (not SKILLETOR_PROJECT_DIR) and use the git top level of input.cwd.
+
+2026-12-22 20:22 Done, uncommitted, one commit with k315. hookContext ignores CLAUDE_PROJECT_DIR under host codex, SKILLETOR_PROJECT_DIR still wins. Test through the built CLI red before, green after; a hand run in a temp HOME showed the background sync of a Codex prompt syncing its own checkout, not the inherited project. Spec 8, 14.5, 14.8, docs/codex.md, Changes and dist updated; full suite not run.
+
+2026-12-22 20:30 Committed as c914fd4 (local, not pushed).
