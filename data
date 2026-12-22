@@ -1,0 +1,23 @@
+---
+class: standard
+completed: 2026-12-22T02:42:55Z
+created: 2026-12-11T07:31:45Z
+id: 308
+priority: low
+started: 2026-12-22T01:49:59Z
+status: done
+tags:
+- windows
+- git
+title: 'Windows: timed-out git outside GitSource leaves the real git running (probe,
+  gitignore, hooks)'
+updated: 2026-12-22T02:43:03Z
+---
+
+Found while fixing k302. On Windows the git on PATH is the Git for Windows wrapper; execFile timeout kills only the wrapper, the real git runs on. GitSource.run now ends the tree (endTree, taskkill /T). Still affected: src/probe.ts ls-remote for add (5 s, network: a timed-out probe leaves a git connected to the remote), src/gitignore.ts two local git calls (5 s), src/hooks.ts rev-parse --show-toplevel (2 s, local; these finish on their own). Next step: decide whether probe.ts reuses endTree; the local ones probably need nothing.
+
+2026-12-22 02:21 Work happens in a detached worktree. Scope decision of the main agent: probe.ts gets the tree kill; the local gits in gitignore.ts and hooks.ts stay as they are (no network, they end on their own; ending their tree needs async calls through the sync engine).
+
+2026-12-22 02:25 Done in detached worktree /tmp/skilletor-k308, uncommitted. src/probe.ts: git ls-remote is now an async spawn with stdio ignored; on Windows the 5 s limit runs endTree (taskkill /T, k302), on POSIX spawn's own timeout (SIGTERM) as before; a failure still falls through to the tarball probe. END_TREE is exported from src/sources/git.ts, whose comment also says why the synchronous local git calls (engine.ts, gitignore.ts, hooks.ts) stay as they are. New test/probe.test.ts: 3 of 4 tests red before the change, all green after; the 4th (4 MB of refs) guards against piped output. Verified on Linux: probe, gitenv, git, spec, commands, windows-ci-contract test files, typecheck, build, check-dist. OPEN: the real taskkill path has not run; acceptance is the windows-latest CI leg after a push (git:// server test in test/probe.test.ts). Full suite not run by the worker.
+
+2026-12-22 02:43 Committed as 71b7914 (local, not pushed). Acceptance on real Windows is still outstanding: the windows-latest CI leg after the next push (test/probe.test.ts, the silent git:// server test).
