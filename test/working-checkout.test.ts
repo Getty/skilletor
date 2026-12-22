@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { makeTmpDir } from "./helpers/tmp.ts";
 import { claudeOnly } from "./helpers/harness.ts";
 import { runHook, type HookContext } from "../src/hooks.ts";
@@ -22,6 +22,7 @@ const CONFIG = { install: { skills: ["foo@mine"] } };
 /** `main`: a git checkout whose committed config installs `foo@mine`, a local source of the user
  *  config; nothing synced yet. The session started there, as `ctx.projectDir` says. */
 function env(user: Record<string, unknown> = {}) {
+  const startCwd = process.cwd();
   const tmp = makeTmpDir();
   const dir = realpathSync(tmp.dir);
   const home = join(dir, "home");
@@ -72,7 +73,10 @@ function env(user: Record<string, unknown> = {}) {
       runHook("user-prompt-submit", { hook_event_name: "UserPromptSubmit", session_id: "s1", cwd }, c),
     bashCd: (cwd: string, c: HookContext = ctx) =>
       runHook("post-tool-use", { hook_event_name: "PostToolUse", tool_name: "Bash", session_id: "s1", cwd }, c),
-    cleanup: () => tmp.cleanup(),
+    cleanup: () => {
+      process.chdir(startCwd); // a case may have moved into the temp dir, which Windows then cannot delete
+      tmp.cleanup();
+    },
   };
 }
 
@@ -155,7 +159,14 @@ const CASES: Case[] = [
   { name: "no cwd", setup: (e) => ({ cwd: undefined, takes: e.main }) },
   {
     name: "a relative cwd",
-    setup: (e) => ({ cwd: relative(process.cwd(), e.outside()), takes: e.main }),
+    // From inside the temp dir: on Windows it can be on another drive than the checkout, and
+    // relative() across drives returns an absolute path. From here the cwd names the worktree.
+    setup: (e) => {
+      process.chdir(e.dir);
+      const cwd = relative(process.cwd(), e.outside());
+      assert.equal(isAbsolute(cwd), false, cwd);
+      return { cwd, takes: e.main };
+    },
   },
   {
     name: "a cwd that is gone",
