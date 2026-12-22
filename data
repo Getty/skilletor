@@ -1,0 +1,20 @@
+---
+class: standard
+completed: 2026-12-22T20:14:46Z
+created: 2026-12-22T02:49:37Z
+id: 314
+priority: low
+started: 2026-12-22T19:54:40Z
+status: done
+tags:
+- cli
+title: 'CLI: add with a newline in the address or --path still prints its error over
+  two lines'
+updated: 2026-12-22T20:15:07Z
+---
+
+Left over from k214, which covers source and item names only. `cannot add …` in src/commands.ts and the errors of src/spec.ts put the address raw into the message; conformance case 91 records the two lines. Fix as in k214 (displaySafe on the one-line error), regenerate and hand-review case 91.
+
+2026-12-22 20:09 Done: every error of cmdAdd (src/commands.ts) that quotes the address, --path or name goes through lineError; a SpecError is rethrown escaped in cmdAdd, not in its constructor, so a bundle's error (also in --json) keeps the source's own address. Test k314 covers 12 refusals, all red on HEAD. Case 91 regenerated: taken.stderr is one line. Spec clause, conformance README and Changes follow, dist rebuilt. Verified: typecheck, check-dist, and commands/spec/bundles/oddities/conformance/cli tests green with --timeout 60000 (host load ~20: with the 5 s default, 8 spawning tests failed on time). Left open: install's bundle error (commands.ts, BundleError to CommandError) still prints a newline held in a source's bundle file as a line break; that is source text, not command line.
+
+2026-12-22 20:14 Committed as 571b778 (local, not pushed).
