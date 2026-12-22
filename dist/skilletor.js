@@ -7235,10 +7235,8 @@ function saveRaw(path, cfg) {
 `);
 }
 function sourceEntry(path, name) {
-  const sources = loadRaw(path).sources;
-  if (sources === null || typeof sources !== "object" || !Object.hasOwn(sources, name))
-    return;
-  return sources[name];
+  const sources = asObject(loadRaw(path).sources, path, "sources");
+  return Object.hasOwn(sources, name) ? sources[name] : undefined;
 }
 function addSource(path, name, def) {
   const cfg = loadRaw(path);
@@ -14271,6 +14269,9 @@ async function headOk(url, timeoutMs) {
 class CommandError extends Error {
   name = "CommandError";
 }
+function lineError(line) {
+  return new CommandError(displaySafe(line));
+}
 function projectRoot(ctx) {
   const dir = projectDirOf(ctx);
   if (dir)
@@ -14411,15 +14412,15 @@ async function cmdSourceRemove(ctx, args) {
   const project = Boolean(args.project);
   const path = configPath(ctx, project);
   if (sourceEntry(path, args.name) === undefined) {
-    throw new CommandError(`source "${args.name}" is not declared in the ${project ? "project" : "user"} config (${path})` + sourceElsewhere(ctx, args.name, project));
+    throw lineError(`source "${args.name}" is not declared in the ${project ? "project" : "user"} config (${path})` + sourceElsewhere(ctx, args.name, project));
   }
   const stranded = strandedOverrides(ctx, args.name, project);
   if (stranded !== undefined)
-    throw new CommandError(stranded);
+    throw lineError(stranded);
   const config = removalConfig(ctx, path, args.name);
   const inUse = usedSources(config).has(args.name);
   if (inUse && !args.force) {
-    throw new CommandError(`source "${args.name}" still has installed items; use --force to remove anyway`);
+    throw lineError(`source "${args.name}" still has installed items; use --force to remove anyway`);
   }
   removeSource(path, args.name);
   return sync(ctx);
@@ -14482,7 +14483,7 @@ async function listAvailable(ctx, config, state, names, installedKeys, declaredB
   for (const name of names) {
     const src = config.userSources.get(name) ?? config.sources.get(name);
     if (!src)
-      throw new CommandError(`unknown source: ${name}`);
+      throw lineError(`unknown source: ${name}`);
     const backend = resolveBackend(src, ctx.home);
     if (!state.isTrusted(name, backend))
       continue;
@@ -14543,7 +14544,7 @@ async function cmdInstall(ctx, args) {
     const src = sources.get(source);
     if (!src) {
       const hint = !args.project && config.sources.has(source) ? " in the user config (a project declares it: use --project)" : "";
-      throw new CommandError(`unknown source: ${source}${hint}`);
+      throw lineError(`unknown source: ${source}${hint}`);
     }
     const backend = resolveBackend(src, ctx.home);
     if (!state.isTrusted(source, backend)) {
@@ -14563,7 +14564,7 @@ async function cmdInstall(ctx, args) {
     }
     if (matches.length === 0) {
       const suggestions = cat.items.map((i) => `${i.type}:${i.name}`).slice(0, 8).join(", ");
-      throw new CommandError(`unknown item "${name}" in ${source}${suggestions ? ` (available: ${suggestions})` : ""}`);
+      throw lineError(`unknown item "${name}" in ${source}${suggestions ? ` (available: ${suggestions})` : ""}`);
     }
     if (matches.length > 1 || !explicitType && hasBundle) {
       const options = matches.map((m) => `${m.type}:${name}@${source}`);
@@ -14652,7 +14653,7 @@ ${lines.join(`
 function checkBundle(cat, name, source) {
   if (!cat.bundles.some((b) => b.name === name)) {
     const known = cat.bundles.map((b) => b.name).slice(0, 8).join(", ");
-    throw new CommandError(`unknown bundle "${name}" in ${source}${known ? ` (available bundles: ${known})` : ""}`);
+    throw lineError(`unknown bundle "${name}" in ${source}${known ? ` (available bundles: ${known})` : ""}`);
   }
   try {
     return expandBundle(cat, name).foreign;
@@ -14705,7 +14706,7 @@ async function cmdUninstall(ctx, args) {
     }
   }
   if (errors.length)
-    throw new CommandError(errors.join(`
+    throw new CommandError(errors.map(displaySafe).join(`
 `));
   for (const p of parsed) {
     if (p.bundle)
@@ -14775,7 +14776,7 @@ function cmdTrust(ctx, args) {
   const config = load(ctx);
   const src = config.sources.get(args.name);
   if (!src)
-    throw new CommandError(`unknown source: ${args.name}`);
+    throw lineError(`unknown source: ${args.name}`);
   const backend = resolveBackend(src, ctx.home);
   new State(ctx.stateRoot).trust(args.name, backend);
   return { name: args.name, kind: backend.kind, url: backend.address };
@@ -14786,7 +14787,7 @@ function trustDef(ctx, name, def) {
 function parseItemSpec(spec) {
   const at = spec.lastIndexOf("@");
   if (at <= 0 || at === spec.length - 1) {
-    throw new CommandError(`item "${spec}" must be name@source (or type:name@source)`);
+    throw lineError(`item "${spec}" must be name@source (or type:name@source)`);
   }
   const source = spec.slice(at + 1);
   let name = spec.slice(0, at);
@@ -14800,18 +14801,18 @@ function parseItemSpec(spec) {
     else if (prefix === "skill" || prefix === "agent" || prefix === "rule")
       type = prefix;
     else
-      throw new CommandError(`unknown type prefix "${prefix}" in "${spec}"`);
+      throw lineError(`unknown type prefix "${prefix}" in "${spec}"`);
     name = name.slice(colon + 1);
   }
   if (name === "")
-    throw new CommandError(`item "${spec}" has an empty name`);
+    throw lineError(`item "${spec}" has an empty name`);
   if (bundle) {
     if (name.includes(WILDCARD))
-      throw new CommandError(`"${spec}": patterns over bundle names are not supported`);
+      throw lineError(`"${spec}": patterns over bundle names are not supported`);
     return { bundle, name, source };
   }
   if (name.includes(WILDCARD) && !type) {
-    throw new CommandError(`wildcard "${spec}" needs a type prefix: rule:${name}@${source}, skill:${name}@${source} or agent:${name}@${source}`);
+    throw lineError(`wildcard "${spec}" needs a type prefix: rule:${name}@${source}, skill:${name}@${source} or agent:${name}@${source}`);
   }
   return { type, name, source };
 }

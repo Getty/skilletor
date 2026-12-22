@@ -958,6 +958,108 @@ test("k114: source remove of a name the target config lacks fails and names wher
   }
 });
 
+// k214: `add` and `source remove` read a `sources` that is no object as a declaration map: an
+// array gave `add length <dir>` "source \"length\" … is 0" and `source remove nope` "not declared",
+// and `add foo` rewrote the file without the source. Asserts: config load's own ConfigError,
+// before anything is written, trusted or synced, in the target config and – `source remove`
+// looks there too – in the other scope's and the local file; every file byte-identical.
+test("k214: add and source remove refuse a sources that is no object as config load does", async () => {
+  const e = env();
+  try {
+    const src = makeSource(e.tmp.dir, "s", (d) => skill(d, "foo"));
+    const projCfg = join(e.projectDir, ".claude", "skilletor.json");
+    const localCfg = join(e.projectDir, ".claude", "skilletor.local.json");
+    const refused = async (path: string, value: string, calls: Record<string, () => Promise<unknown>>) => {
+      const text = `{ "sources": ${value} }\n`;
+      writeFileSync(path, text);
+      const error = { name: "ConfigError", message: `${path}: sources must be an object` };
+      assert.throws(() => loadConfig({ home: e.home, projectDir: e.projectDir }), error, `load: ${value}`);
+      for (const [label, call] of Object.entries(calls)) {
+        await assert.rejects(call, error, `${label}: ${path} ${value}`);
+        assert.equal(readFileSync(path, "utf8"), text, `${label}: ${value} kept`);
+      }
+      rmSync(path);
+    };
+    for (const value of ["[]", `[{ "local": "/x" }]`, `"text"`, "1", "null"]) {
+      for (const [path, project] of [[e.userCfgPath, false], [projCfg, true]] as const) {
+        await refused(path, value, {
+          "add length": () => cmdAdd(e.ctx, { name: "length", spec: src, project }),
+          "add foo": () => cmdAdd(e.ctx, { name: "foo", spec: src, project }),
+          "remove length": () => cmdSourceRemove(e.ctx, { name: "length", project }),
+          "remove nope": () => cmdSourceRemove(e.ctx, { name: "nope", project, force: true }),
+          "remove 0": () => cmdSourceRemove(e.ctx, { name: "0", project }),
+          "remove elsewhere": () => cmdSourceRemove(e.ctx, { name: "nope", project: !project }),
+        });
+      }
+      await refused(localCfg, value, { "remove, local": () => cmdSourceRemove(e.ctx, { name: "nope" }) });
+    }
+    assert.equal(existsSync(join(e.ctx.stateRoot, "trust.json")), false, "nothing trusted");
+    assert.equal(existsSync(join(e.home, ".claude", "skilletor.lock.json")), false, "no sync");
+  } finally {
+    e.cleanup();
+  }
+});
+
+// k214: a name from the command line went raw into its error, so one with a newline made one
+// error two lines. Asserts: every command that names an unknown source, item or bundle, or an
+// item it cannot parse, does so in one line with the name escaped (`displaySafe`); several
+// refused items of `uninstall` stay one line each.
+test("k214: an error naming a command-line name with a newline is one line", async () => {
+  const e = env();
+  try {
+    const src = makeSource(e.tmp.dir, "s", (d) => skill(d, "foo"));
+    const raw = "no\u202e\npe";
+    const shown = "no\\u202e\\npe";
+    e.writeUserCfg({ sources: { mine: { local: src } } });
+    writeFileSync(join(e.projectDir, ".claude", "skilletor.json"), JSON.stringify({ sources: { [raw]: { local: src } } }));
+    const elsewhere = `source "${shown}" is not declared in the user config (${e.userCfgPath}); the project config declares it (use --project)`;
+    await assert.rejects(() => cmdSourceRemove(e.ctx, { name: raw }), { name: "CommandError", message: elsewhere });
+    writeFileSync(join(e.projectDir, ".claude", "skilletor.json"), "{}");
+
+    const absent = (label: string) => `${label} is not declared in the user config (${e.userCfgPath})`;
+    const cases: [string, () => unknown, string][] = [
+      ["trust", () => cmdTrust(e.ctx, { name: raw }), `unknown source: ${shown}`],
+      ["available", () => cmdAvailable(e.ctx, { source: raw }), `unknown source: ${shown}`],
+      ["install, source", () => cmdInstall(e.ctx, { items: [`foo@${raw}`] }), `unknown source: ${shown}`],
+      ["install, item", () => cmdInstall(e.ctx, { items: [`${raw}@mine`] }), `unknown item "${shown}" in mine (available: skill:foo)`],
+      ["install, bundle", () => cmdInstall(e.ctx, { items: [`bundle:${raw}@mine`] }), `unknown bundle "${shown}" in mine`],
+      ["no source", () => cmdInstall(e.ctx, { items: [raw] }), `item "${shown}" must be name@source (or type:name@source)`],
+      ["prefix", () => cmdInstall(e.ctx, { items: [`${raw}:x@mine`] }), `unknown type prefix "${shown}" in "${shown}:x@mine"`],
+      ["empty name", () => cmdInstall(e.ctx, { items: [`skill:@${raw}`] }), `item "skill:@${shown}" has an empty name`],
+      ["bundle pattern", () => cmdInstall(e.ctx, { items: [`bundle:*@${raw}`] }), `"bundle:*@${shown}": patterns over bundle names are not supported`],
+      ["wildcard", () => cmdInstall(e.ctx, { items: [`*@${raw}`] }),
+        `wildcard "*@${shown}" needs a type prefix: rule:*@${shown}, skill:*@${shown} or agent:*@${shown}`],
+      ["uninstall", () => cmdUninstall(e.ctx, { items: [`${raw}@mine`, `bundle:x@${raw}`] }),
+        `${absent(`${shown}@mine`)}\n${absent(`bundle:x@${shown}`)}`],
+    ];
+    for (const [label, call, message] of cases) {
+      await assert.rejects(async () => call(), { name: "CommandError", message }, label);
+    }
+  } finally {
+    e.cleanup();
+  }
+});
+
+// k214: such a name can also be a key of the config itself, which `source remove` takes (k120).
+// Asserts: the refusals for a used source and for one other files still override are one line.
+test("k214: source remove refusing a declared name with a newline says so in one line", async () => {
+  const e = env();
+  try {
+    const src = makeSource(e.tmp.dir, "s", (d) => skill(d, "foo"));
+    e.writeUserCfg({ sources: { "a\nb": { local: src } }, install: { skills: ["foo@a\nb"] } });
+    await assert.rejects(() => cmdSourceRemove(e.ctx, { name: "a\nb" }), {
+      message: `source "a\\nb" still has installed items; use --force to remove anyway`,
+    });
+    writeFileSync(join(e.projectDir, ".claude", "skilletor.json"), JSON.stringify({ sources: { "a\nb": { ref: "v1" } } }));
+    await assert.rejects(() => cmdSourceRemove(e.ctx, { name: "a\nb" }), (err: Error) => {
+      assert.match(err.message, /^source "a\\nb" in the user config .*\(skilletor source remove a\\nb --project\).*nothing was changed\.$/);
+      return true;
+    });
+  } finally {
+    e.cleanup();
+  }
+});
+
 // k114: without a project scope (the project dir is the home dir) there is no other config to
 // name. Asserts: the plain error for the user config, the user config byte-identical.
 test("k114: source remove of an unknown name without a project scope says it is not a configured source", async () => {

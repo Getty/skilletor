@@ -1,6 +1,11 @@
 Revision history for skilletor and Skilletor, its Perl distribution
 
 {{$NEXT}}
+  - skilletor add and source remove report a "sources" that is not an
+    object as the config error it is, before anything is written, instead
+    of reading a list as sources; add no longer replaces "sources": null.
+  - An error naming a source or item from the command line stays on one
+    line: a newline in the name shows as \n.
   - Items edited in place on a target named by the new keepLocalEdits config
     key (default ["hermes"]) are held: no update, no removal, lock entry
     kept. Only a changed or deleted file holds an item; files only added to

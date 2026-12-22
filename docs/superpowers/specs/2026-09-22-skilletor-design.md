@@ -1515,7 +1515,8 @@ resolves – not the directory of each command it runs.
   zero-width character raw: whatever a config, a source or git's output puts into a line
   shows escaped the JSON way (`\u001b`, `\u202e`, a newline as `\n`), so it stays on its
   line and cannot recolor, move, reorder or hide text in the terminal or the model's context –
-  only a CLI error message keeps its own line breaks, and the Codex rules files a hook injects
+  only a CLI error message keeps its own line breaks (a name from the command line in it shows a
+  newline as `\n`, k214), and the Codex rules files a hook injects
   are installed content, passed on as they are – while `--json` uses the same escapes, which
   parse back to the original values (k87).
 - The plugin also puts the CLI on the Bash tool's `PATH` and ships a `skilletor` skill

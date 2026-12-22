@@ -767,11 +767,11 @@ function saveRaw(path: string, cfg: RawConfig): void {
   atomicWrite(path, JSON.stringify(cfg, null, 2) + "\n");
 }
 
-/** Source `name` as one config file writes it (not validated); undefined when it has none. */
+/** Source `name` as one config file writes it (not validated); undefined when it has none. A
+ *  `sources` that is no object is load's own ConfigError (k214), so no edit reads or writes one. */
 export function sourceEntry(path: string, name: string): unknown {
-  const sources = loadRaw(path).sources;
-  if (sources === null || typeof sources !== "object" || !Object.hasOwn(sources, name)) return undefined;
-  return (sources as Record<string, unknown>)[name];
+  const sources = asObject(loadRaw(path).sources, path, "sources");
+  return Object.hasOwn(sources, name) ? sources[name] : undefined;
 }
 
 export function addSource(path: string, name: string, def: SourceDef): void {
