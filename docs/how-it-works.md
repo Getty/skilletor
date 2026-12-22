@@ -57,7 +57,8 @@ left untouched. Worktrees Claude Code creates itself get the items copied throug
     agent spawned right after it can outrun.
   - Codex and Hermes: a shell `cd` moves no session. A session moves only between turns
     (Codex: an app-server turn with a new `cwd`; Hermes: `/worktree new`, a gateway's
-    re-anchor), and the next prompt waits for the sync. Under Hermes the line also names
+    re-anchor), and the next prompt waits for the sync. Codex also gets that checkout's
+    project rules with that prompt. Under Hermes the line also names
     `hermes skills trust <dir>` when skills landed, since Hermes hides a project's skills
     until it trusts that directory.
 

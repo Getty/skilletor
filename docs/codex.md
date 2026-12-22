@@ -160,8 +160,12 @@ Use kubectl carefully.
 - **Delivery.** On `startup` and `clear` the hook puts the user rules file, then the project
   one, at the start of the session's context — read from disk, so a failed or timed-out
   sync still delivers the last good rules. On `resume` it adds nothing: the resumed history
-  already holds the first copy, and a second would duplicate it. `UserPromptSubmit` never
-  adds rules.
+  already holds the first copy, and a second would duplicate it. `UserPromptSubmit` adds rules
+  only when the session moved into another checkout since its last turn: that checkout's
+  project rules file comes first in the prompt's context, once per move, followed by a line
+  saying that these rules replace those of the checkout the session came from. Codex cuts a
+  long prompt context (about 2,500 tokens) in the middle, so that line also names the file to
+  read.
 - **The pointer.** `AGENTS.md` gets only a fixed block telling Codex to read the rules file
   when the hook's message is gone (after compaction, say). Its text never changes, so it
   appears in a diff only when a scope gains its first Codex rule or loses its last one:
@@ -210,7 +214,8 @@ plus the rules delivery; `CwdChanged` is not among them, Codex has no such event
 session moves only between turns (an app-server turn with a new `cwd`; `/cd` starts a new
 session, which syncs at its start), so `UserPromptSubmit` syncs a checkout the session moved
 into before the turn goes on; Codex gives it 30 s, as `SessionStart`. A skill that sync writes
-is on disk at once but listed by Codex only from the next session.
+is on disk at once but listed by Codex only from the next session; the checkout's rules reach
+the model with that same prompt.
 
 - **Trust the hooks.** Codex runs a plugin's hooks only after you trust them — open
   `/hooks` in Codex and trust skilletor's `SessionStart` and `UserPromptSubmit` hooks.

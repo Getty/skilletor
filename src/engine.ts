@@ -1629,17 +1629,18 @@ function syncCodexRules(a: {
 }
 
 /**
- * The Codex rules files the SessionStart hook injects (spec §14.8): the user scope's,
- * then the project's, each when it exists and Codex is a target of that scope. When
+ * The Codex rules files a hook injects (spec §14.8): the user scope's, then the project's –
+ * or `only` one scope's – each when it exists and Codex is a target of that scope. When
  * the config or the targets cannot be loaded, every existing file (the last good
  * state). Reads no source and never throws.
  */
-export function codexRulesFiles(given: EngineContext): string[] {
+export function codexRulesFiles(given: EngineContext, only?: ScopeName): string[] {
   const ctx = scoped(given);
   const loaded = loadWithTargets(ctx);
   const out: string[] = [];
   const scopes: ScopeName[] = ctx.projectDir ? ["user", "project"] : ["user"];
   for (const scope of scopes) {
+    if (only !== undefined && scope !== only) continue;
     if (!("error" in loaded) && !loaded.targets[scope].includes("codex")) continue;
     const file = join(rootOf(rootContextOf(ctx, scope), "codex", "rule")!, RULES_FILE);
     if (existsSync(file)) out.push(file);

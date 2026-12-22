@@ -6,7 +6,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve as resolvePath } from "node:path";
 import { pathToFileURL } from "node:url";
 import { makeTmpDir } from "./helpers/tmp.ts";
@@ -275,6 +275,133 @@ for (const harness of HARNESSES) {
     }
   });
 }
+
+// ---- k155: Codex's rules file of the checkout a session moved into (spec §14.8) ------------------
+
+/** Session `s1`, started in `main` under Codex, whose rules are the user's `urule` and main's
+ *  `prule`; and `other`, a second checkout installing `orule`, not synced yet. */
+async function codexRuleCheckouts(e: Env) {
+  const src = join(e.dir, "src");
+  mkdirSync(join(src, "rules"), { recursive: true });
+  for (const name of ["urule", "prule", "orule"]) writeFileSync(join(src, "rules", `${name}.md`), `Rule ${name}.\n`);
+  e.userCfg({ sources: { mine: { local: src } }, install: { rules: ["urule@mine"] } });
+  const other = join(e.dir, "other");
+  for (const [dir, rule] of [[e.main, "prule"], [other, "orule"]] as const) {
+    e.writeJson(join(dir, ".claude", "skilletor.json"), { targets: ["codex"], install: { rules: [`${rule}@mine`] } });
+    git(dir, "init", "-q", "-b", "main");
+  }
+  const started = await runHook("session-start", { source: "startup", cwd: e.main, session_id: "s1" }, e.ctx);
+  assert.match(started.hookSpecificOutput?.additionalContext ?? "", /Rule urule\.[\s\S]*Rule prule\./);
+  const rulesFile = (dir: string) => join(dir, ".codex", "skilletor-rules.md");
+  /** What a move into `dir` puts first in the context: its rules file as on disk, and the line. */
+  const rulesOf = (dir: string) =>
+    `${readFileSync(rulesFile(dir), "utf8")}\nskilletor: the rules above are the project rules of ${dir}; they replace the ` +
+    `project rules of the checkout this session came from. If their text is cut, read ${rulesFile(dir)}`;
+  const onlyRules = (dir: string) => ({
+    hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: rulesOf(dir) },
+  });
+  return { other, rulesFile, rulesOf, onlyRules };
+}
+
+// Asserts: the prompt that moves a Codex session into another checkout begins its context with
+// that checkout's project rules file, as the move's sync just wrote it – not the user's, in the
+// context since SessionStart – then the line on what they are, then the pending report and the
+// move's own. Once per move: the same cwd again and a move within the checkout add nothing. Moving
+// back, and in again, inject each time, though the locks match and the move says nothing else.
+test("k155 codex: a move puts the new checkout's project rules first, once per move", async () => {
+  const e = env("codex");
+  try {
+    const { other, rulesOf, onlyRules } = await codexRuleCheckouts(e);
+    new State(e.ctx.stateRoot).putPendingReport(other, { systemMessage: "skilletor: cannot reach source x" });
+
+    const out = await e.prompt(other);
+    const context = out.hookSpecificOutput?.additionalContext ?? "";
+    assert.equal(out.hookSpecificOutput?.hookEventName, "UserPromptSubmit");
+    assert.match(context, /^<!-- skilletor:rules scope=project -->\n[\s\S]*Rule orule\./);
+    assert.doesNotMatch(context, /Rule (urule|prule)\./);
+    assert.ok(
+      context.startsWith(`${rulesOf(other)}\nskilletor: cannot reach source x\nskilletor: in ${other}:\nskilletor synced items:\n`),
+      context,
+    );
+    assert.match(out.systemMessage ?? "", /^skilletor: cannot reach source x; skilletor: 1 item\(s\) updated in /);
+
+    assert.deepEqual(await e.prompt(other), {});
+    const sub = join(other, "src");
+    mkdirSync(sub);
+    assert.deepEqual(await e.prompt(sub), {});
+    assert.deepEqual(await e.prompt(e.main), onlyRules(e.main));
+    assert.deepEqual(await e.prompt(e.main), {});
+    assert.deepEqual(await e.prompt(sub), onlyRules(other));
+  } finally {
+    e.cleanup();
+  }
+});
+
+// Asserts: no rules without a move the record shows (a session without one may hold them already),
+// none under Hermes or Claude Code, none from a checkout Codex is no target of, even with a stale
+// file there, and none on a move into the home dir or a directory without the file.
+test("k155: only a recorded Codex move into a checkout with Codex rules adds rules", async () => {
+  const e = env("codex");
+  try {
+    const { other, rulesFile, onlyRules } = await codexRuleCheckouts(e);
+    await e.prompt(other);
+    assert.deepEqual(await e.prompt(other, "no-record"), {});
+
+    const state = new State(e.ctx.stateRoot);
+    for (const harness of ["hermes", undefined] as const) {
+      state.putSessionCwd("s3", e.main);
+      const out = await e.prompt(other, "s3", { ...e.ctx, harness, projectDir: harness ? undefined : e.main });
+      assert.doesNotMatch(JSON.stringify(out), /orule|skilletor:rules/, String(harness));
+    }
+    state.putSessionCwd("s4", e.main);
+    const bash = { cwd: other, session_id: "s4", hook_event_name: "PostToolUse", tool_name: "Bash" };
+    assert.deepEqual(await runHook("post-tool-use", bash, { ...e.ctx, harness: undefined }), {});
+
+    const plain = join(e.dir, "plain");
+    mkdirSync(plain);
+    assert.deepEqual(await e.prompt(plain), {});
+    assert.deepEqual(await e.prompt(e.home), {});
+    assert.deepEqual(await e.prompt(other), onlyRules(other)); // control: back from there
+
+    const claudeOnly = join(e.dir, "claude-only");
+    e.writeJson(join(claudeOnly, ".claude", "skilletor.json"), { targets: ["claude"] });
+    git(claudeOnly, "init", "-q", "-b", "main");
+    mkdirSync(join(claudeOnly, ".codex"));
+    writeFileSync(rulesFile(claudeOnly), "stale\n");
+    assert.doesNotMatch(JSON.stringify(await e.prompt(claudeOnly)), /stale/);
+  } finally {
+    e.cleanup();
+  }
+});
+
+// Asserts: a move whose sync fails still delivers the last good rules, the failure as the line;
+// a rules file that cannot be read costs one line and nothing else, and is not tried again on the
+// next prompt.
+test("k155 codex: a failed sync delivers the last good rules; an unreadable rules file is one warning line", async () => {
+  const e = env("codex");
+  try {
+    const { other, rulesFile, rulesOf } = await codexRuleCheckouts(e);
+    await e.prompt(other);
+    await e.prompt(e.main);
+    const config = join(other, ".claude", "skilletor.json");
+    const good = readFileSync(config, "utf8");
+    writeFileSync(config, "{ broken");
+    const failed = await e.prompt(other);
+    assert.match(failed.systemMessage ?? "", new RegExp(`^skilletor: cannot sync ${escaped(other)}: `));
+    assert.equal(failed.hookSpecificOutput?.additionalContext, rulesOf(other));
+
+    writeFileSync(config, good);
+    await e.prompt(e.main);
+    rmSync(rulesFile(other));
+    mkdirSync(rulesFile(other));
+    const unreadable = await e.prompt(other);
+    assert.match(unreadable.systemMessage ?? "", new RegExp(`^skilletor: cannot read ${escaped(rulesFile(other))} \\([^\\n]*\\)$`));
+    assert.equal(unreadable.hookSpecificOutput, undefined);
+    assert.deepEqual(await e.prompt(other), {});
+  } finally {
+    e.cleanup();
+  }
+});
 
 // Asserts (k152): under Hermes the trust hint comes with a move that added or updated a skill
 // Hermes loads from that checkout – its own copy, or the Codex copy in `.agents/skills` it reads

@@ -10,7 +10,8 @@
 // The same hooks serve Codex (spec §14.5). Codex sets no CLAUDE_PROJECT_DIR, so
 // without a project dir the git top level of the input's cwd (else cwd) is used.
 // With host `codex` (`hook <event> codex`, the Codex plugin's hooks file) SessionStart also
-// injects the Codex rules files, ahead of its report (spec §14.8). The Hermes plugin runs the
+// injects the Codex rules files, ahead of its report (spec §14.8), and UserPromptSubmit the
+// project one of a checkout the session moved into (k155). The Hermes plugin runs the
 // same two events with host `hermes` and hands the output on (spec §16.4); while
 // `hermes` is no target, its SessionStart answer says how to opt in (spec §16.2).
 //
@@ -177,7 +178,7 @@ async function sessionStart(input: HookInput, ctx: HookContext): Promise<HookOut
   // A resumed session still has the first copy in its history (spec §14.8).
   const source = input.source;
   if (ctx.harness === "codex" && (source === undefined || source === null || source === "startup" || source === "clear")) {
-    out = withCodexRules(out, ctx);
+    out = withCodexRules(out, codexRulesFiles(ctx), "SessionStart");
   }
   if (ctx.harness === "hermes") out = withHermesOptIn(out, ctx);
   return out;
@@ -197,11 +198,12 @@ function withHermesOptIn(out: HookOutput, ctx: HookContext): HookOutput {
 }
 
 /** Put the Codex rules files, read from disk, at the start of the output's
- *  additionalContext, so the message begins with the rules marker the pointer names. */
-function withCodexRules(out: HookOutput, ctx: HookContext): HookOutput {
+ *  additionalContext, so the message begins with the rules marker the pointer names; `note`,
+ *  a line about them, follows the rules when there are any. */
+function withCodexRules(out: HookOutput, files: string[], eventName: string, note?: string): HookOutput {
   const texts: string[] = [];
   const problems: string[] = [];
-  for (const file of codexRulesFiles(ctx)) {
+  for (const file of files) {
     try {
       texts.push(readFileSync(file, "utf8"));
     } catch (err) {
@@ -211,11 +213,21 @@ function withCodexRules(out: HookOutput, ctx: HookContext): HookOutput {
   const result: HookOutput = { ...out };
   if (problems.length) result.systemMessage = [out.systemMessage, warn(problems.join("; ")).systemMessage].filter(Boolean).join("; ");
   if (texts.length) {
-    const rules = texts.join("\n");
+    const rules = [...texts, ...(note ? [note] : [])].join("\n");
     const report = out.hookSpecificOutput?.additionalContext;
-    result.hookSpecificOutput = { hookEventName: "SessionStart", additionalContext: report ? `${rules}\n${report}` : rules };
+    result.hookSpecificOutput = { hookEventName: eventName, additionalContext: report ? `${rules}\n${report}` : rules };
   }
   return result;
+}
+
+/** The answer to the prompt that moved a Codex session into the checkout `root` (k155, spec
+ *  §14.8): that checkout's project rules first – the user's are in the context since SessionStart.
+ *  Codex cuts a long prompt context in its middle, so the line after them names the file. */
+function withMovedCodexRules(out: HookOutput, root: string, ctx: HookContext): HookOutput {
+  const files = codexRulesFiles({ ...ctx, projectDir: root }, "project");
+  const note = `skilletor: the rules above are the project rules of ${root}; they replace the project rules of the ` +
+    `checkout this session came from. If their text is cut, read ${files.join(", ")}`;
+  return withCodexRules(out, files, "UserPromptSubmit", displaySafe(note));
 }
 
 async function checkAndSync(input: HookInput, ctx: HookContext): Promise<HookOutput> {
@@ -412,7 +424,7 @@ async function cwdChanged(input: HookInput, ctx: HookContext): Promise<HookOutpu
  *  (spec §8): awaited – the next tool call waits for it – with the cwd after the command as
  *  `cwd`, and no old one: the session's record stands in. Its context reaches the model. */
 async function postToolUse(input: HookInput, ctx: HookContext): Promise<HookOutput> {
-  return sessionMove(input, ctx, new State(ctx.stateRoot), { eventName: "PostToolUse", lockUntilDeadline: true });
+  return (await sessionMove(input, ctx, new State(ctx.stateRoot), { eventName: "PostToolUse", lockUntilDeadline: true })).out;
 }
 
 /** Codex's and Hermes' hooks, which notice a move at the next prompt (k149). */
@@ -440,16 +452,18 @@ function recordSessionCwd(input: HookInput, ctx: HookContext): void {
  * cwd the session's hook last looked at is kept per session id (written at SessionStart): the
  * same cwd again asks nothing; another goes to the move core, which tells a move within one
  * checkout from one into another. A move that answered for its checkout marks it checked, so the
- * interval check starts no second sync of it beside this one.
+ * interval check starts no second sync of it beside this one. Under Codex the result names the
+ * checkout the session `entered` from another one its record shows, whatever the move did there:
+ * its rules are not in the context yet (k155).
  */
 async function sessionMove(
   input: HookInput, ctx: HookContext, state: State, event: Pick<CheckoutMove, "eventName" | "lockUntilDeadline">,
-): Promise<HookOutput> {
+): Promise<{ out: HookOutput; entered?: string }> {
   const cwd = text(input.cwd);
-  if (cwd === undefined) return {};
+  if (cwd === undefined) return { out: {} };
   const session = sessionOf(input);
   const last = state.sessionCwd(session);
-  if (last !== undefined && samePath(last, cwd)) return {};
+  if (last !== undefined && samePath(last, cwd)) return { out: {} };
   const { out, answered } = await moveCheckout({ cwd, oldCwd: last, ...event }, ctx);
   try {
     if (answered !== undefined) state.markChecked(answered);
@@ -457,7 +471,9 @@ async function sessionMove(
   } catch {
     // the state dir cannot be written: the next prompt looks again
   }
-  return out;
+  if (ctx.harness !== "codex" || last === undefined) return { out };
+  const root = projectRootOf(cwd);
+  return samePath(projectRootOf(last), root) ? { out } : { out, entered: root };
 }
 
 /** A pending report and a move's answer as one (k149): both lines, and – when either has a
@@ -481,7 +497,9 @@ function joined(pending: HookOutput | undefined, moved: HookOutput): HookOutput 
 async function userPromptSubmit(input: HookInput, ctx: HookContext): Promise<HookOutput> {
   const state = new State(ctx.stateRoot);
   const key = projectKeyOf(ctx, input);
-  const moved = followsMoves(ctx) ? await sessionMove(input, ctx, state, { eventName: "UserPromptSubmit" }) : {};
+  const { out: moved, entered } = followsMoves(ctx)
+    ? await sessionMove(input, ctx, state, { eventName: "UserPromptSubmit" })
+    : { out: {}, entered: undefined };
   const pending = state.takePendingReport(key) as HookOutput | undefined;
 
   let interval = DEFAULT_INTERVAL;
@@ -497,7 +515,8 @@ async function userPromptSubmit(input: HookInput, ctx: HookContext): Promise<Hoo
     (ctx.background ?? defaultBackground)(ctx);
   }
 
-  return joined(pending, moved);
+  const out = joined(pending, moved);
+  return entered === undefined ? out : withMovedCodexRules(out, entered, ctx);
 }
 
 /** Runs in a detached child: sync, then store the result as a pending report – its stdout

@@ -1018,7 +1018,7 @@ test("k50: nothing changed: startup, clear and a missing source get exactly the 
   }
 });
 
-test("k50: user-prompt-submit never appends rules; without host codex session-start does not either", async () => {
+test("k50: user-prompt-submit without a move appends no rules; without host codex session-start does not either", async () => {
   const e = env();
   try {
     const { ctx } = await codexRules(e);

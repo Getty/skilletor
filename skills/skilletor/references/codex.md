@@ -67,8 +67,9 @@ rule; a section edited or deleted by hand is restored and reported as overwritte
 
 - **Delivery:** the Codex `SessionStart` hook puts the user, then the project rules file at
   the start of the context on `startup` and `clear` — from disk, so also after a failed
-  sync. Not on `resume` (the first copy is still in the history). Rules missing from your
-  context → read the rules file named in `AGENTS.md`.
+  sync. Not on `resume` (the first copy is still in the history). `UserPromptSubmit` adds the
+  project file only after a move into another checkout ("A session that moves"). Rules missing
+  from your context → read the rules file named in `AGENTS.md`.
 - **Pointer:** `$CODEX_HOME/AGENTS.md` / `<repo>/AGENTS.md` hold only a fixed block
   between `<!-- skilletor:begin -->` and `<!-- skilletor:end -->` pointing at the rules
   file; text outside it is never modified. It changes only when the scope's first Codex
@@ -93,9 +94,12 @@ A Codex session moves only between turns: `/cd` starts a new session, whose `Ses
 syncs; an app-server turn with a new `cwd` has `UserPromptSubmit` bring that checkout's
 project scope up to date first, and the turn waits for it (up to 30 s). A tool call's
 `workdir`, a shell `cd` or a subagent (it works in its parent's directory) moves nothing.
-After an app-server move the items are on disk, but Codex lists a new skill only from the
-next session and the checkout's rules are not in the context: read
-`.agents/skills/<name>/SKILL.md` and `.codex/skilletor-rules.md` there.
+After an app-server move the items are on disk, and that prompt's context begins with the
+checkout's project rules, which replace those of the checkout the session came from; if their
+text is cut (Codex shortens a long prompt context in the middle), read the
+`.codex/skilletor-rules.md` it names. A checkout without Codex rules adds nothing to the
+context; the previous checkout's project rules do not apply there either. Codex lists a new
+skill only from the next session: until then read `.agents/skills/<name>/SKILL.md` there.
 
 ## Hook trust
 

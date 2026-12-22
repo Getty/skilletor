@@ -13521,12 +13521,14 @@ function syncCodexRules(a) {
   }
   return { overwritten, exists, written };
 }
-function codexRulesFiles(given) {
+function codexRulesFiles(given, only) {
   const ctx = scoped(given);
   const loaded = loadWithTargets(ctx);
   const out = [];
   const scopes = ctx.projectDir ? ["user", "project"] : ["user"];
   for (const scope of scopes) {
+    if (only !== undefined && scope !== only)
+      continue;
     if (!("error" in loaded) && !loaded.targets[scope].includes("codex"))
       continue;
     const file = join15(rootOf(rootContextOf(ctx, scope), "codex", "rule"), RULES_FILE);
@@ -14941,7 +14943,7 @@ async function sessionStart(input, ctx) {
   recordSessionCwd(input, ctx);
   const source = input.source;
   if (ctx.harness === "codex" && (source === undefined || source === null || source === "startup" || source === "clear")) {
-    out = withCodexRules(out, ctx);
+    out = withCodexRules(out, codexRulesFiles(ctx), "SessionStart");
   }
   if (ctx.harness === "hermes")
     out = withHermesOptIn(out, ctx);
@@ -14959,10 +14961,10 @@ function withHermesOptIn(out, ctx) {
 ${line}` };
   return result;
 }
-function withCodexRules(out, ctx) {
+function withCodexRules(out, files, eventName, note) {
   const texts = [];
   const problems = [];
-  for (const file of codexRulesFiles(ctx)) {
+  for (const file of files) {
     try {
       texts.push(readFileSync13(file, "utf8"));
     } catch (err) {
@@ -14973,13 +14975,18 @@ function withCodexRules(out, ctx) {
   if (problems.length)
     result.systemMessage = [out.systemMessage, warn(problems.join("; ")).systemMessage].filter(Boolean).join("; ");
   if (texts.length) {
-    const rules = texts.join(`
+    const rules = [...texts, ...note ? [note] : []].join(`
 `);
     const report = out.hookSpecificOutput?.additionalContext;
-    result.hookSpecificOutput = { hookEventName: "SessionStart", additionalContext: report ? `${rules}
+    result.hookSpecificOutput = { hookEventName: eventName, additionalContext: report ? `${rules}
 ${report}` : rules };
   }
   return result;
+}
+function withMovedCodexRules(out, root, ctx) {
+  const files = codexRulesFiles({ ...ctx, projectDir: root }, "project");
+  const note = `skilletor: the rules above are the project rules of ${root}; they replace the project rules of the ` + `checkout this session came from. If their text is cut, read ${files.join(", ")}`;
+  return withCodexRules(out, files, "UserPromptSubmit", displaySafe(note));
 }
 async function checkAndSync(input, ctx) {
   const budgetDeadline = Date.now() + MOVE_DEADLINE_MS;
@@ -15112,7 +15119,7 @@ async function cwdChanged(input, ctx) {
   return out.systemMessage ? { systemMessage: out.systemMessage } : {};
 }
 async function postToolUse(input, ctx) {
-  return sessionMove(input, ctx, new State(ctx.stateRoot), { eventName: "PostToolUse", lockUntilDeadline: true });
+  return (await sessionMove(input, ctx, new State(ctx.stateRoot), { eventName: "PostToolUse", lockUntilDeadline: true })).out;
 }
 var followsMoves = (ctx) => ctx.harness === "codex" || ctx.harness === "hermes";
 var sessionOf = (input) => typeof input.session_id === "string" ? input.session_id : "";
@@ -15127,18 +15134,21 @@ function recordSessionCwd(input, ctx) {
 async function sessionMove(input, ctx, state, event) {
   const cwd = text(input.cwd);
   if (cwd === undefined)
-    return {};
+    return { out: {} };
   const session = sessionOf(input);
   const last = state.sessionCwd(session);
   if (last !== undefined && samePath(last, cwd))
-    return {};
+    return { out: {} };
   const { out, answered } = await moveCheckout({ cwd, oldCwd: last, ...event }, ctx);
   try {
     if (answered !== undefined)
       state.markChecked(answered);
     state.putSessionCwd(session, cwd);
   } catch {}
-  return out;
+  if (ctx.harness !== "codex" || last === undefined)
+    return { out };
+  const root = projectRootOf(cwd);
+  return samePath(projectRootOf(last), root) ? { out } : { out, entered: root };
 }
 function joined(pending, moved) {
   const says = (o) => Boolean(o?.systemMessage || o?.hookSpecificOutput?.additionalContext);
@@ -15161,7 +15171,7 @@ function joined(pending, moved) {
 async function userPromptSubmit(input, ctx) {
   const state = new State(ctx.stateRoot);
   const key = projectKeyOf(ctx, input);
-  const moved = followsMoves(ctx) ? await sessionMove(input, ctx, state, { eventName: "UserPromptSubmit" }) : {};
+  const { out: moved, entered } = followsMoves(ctx) ? await sessionMove(input, ctx, state, { eventName: "UserPromptSubmit" }) : { out: {}, entered: undefined };
   const pending = state.takePendingReport(key);
   let interval = DEFAULT_INTERVAL;
   try {
@@ -15171,7 +15181,8 @@ async function userPromptSubmit(input, ctx) {
     state.markChecked(key);
     (ctx.background ?? defaultBackground)(ctx);
   }
-  return joined(pending, moved);
+  const out = joined(pending, moved);
+  return entered === undefined ? out : withMovedCodexRules(out, entered, ctx);
 }
 async function syncBackground(input, ctx) {
   const key = projectKeyOf(ctx, input);

@@ -1457,7 +1457,9 @@ wait for that source on every prompt. A move that answered for its checkout – 
 what is left to do there – marks it checked (§6.5), so the interval check starts no second sync of
 it beside this one; one whose lock already matches leaves the interval check as it was. The move's
 answer and a pending report come as one: both lines, and both in the context – Codex and the
-Hermes plugin hand the model the context, its first line naming the checkout. Under Hermes
+Hermes plugin hand the model the context, its first line naming the checkout. Under Codex a move
+from a recorded cwd into another checkout also puts that checkout's project rules file first in
+the context, whether or not anything was synced (k155, §14.8). Under Hermes
 (k152) a move that added or updated a skill Hermes loads – its own copy, or the Codex copy in
 `.agents/skills` – ends its line with `— if Hermes does not trust this project yet: hermes
 skills trust <dir>` and its context with that command as the user's to run: Hermes loads
@@ -2018,7 +2020,23 @@ Its commands pass the host `codex`; the `SessionStart` handler uses the matcher
   sync still delivers the last good rules. The sync report follows the rules, so the
   message begins with `<!-- skilletor:rules` as the pointer says. On `resume` no rules are appended: the first copy is still
   in the resumed history and a second one would duplicate it.
-- `user-prompt-submit` never appends rules.
+- `skilletor hook user-prompt-submit codex` injects rules in one case (k155): the session moved
+  from its recorded cwd into another checkout – another git top level (§8). Its context then
+  begins with that checkout's **project** rules file, read from disk after the move's sync, so
+  also when the lock already matched and the move says nothing else, and when the sync failed
+  (the last good rules); under the same conditions as at `SessionStart` (the file exists, Codex
+  is a target of the project scope). The user scope's file is in the context since
+  `SessionStart` and is not repeated. One line follows the rules: they are the project rules of
+  `<dir>`, replace those of the checkout the session came from, and are to be read from the
+  file (absolute path) if their text is cut. After it come a pending report and the move's own.
+  - Once per move: the same cwd again, a move within one checkout, and a session without a
+    recorded cwd (its rules may be in the context already) add nothing. Moving back into an
+    earlier checkout injects again, so the rules that count now come last.
+  - `UserPromptSubmit` has no `"additionalContextLimit": 0`, so Codex cuts a context over its
+    default limit in the middle (Measured, below); hence the line with the path. Setting the key
+    would deliver long rules whole, but any change of `hooks/codex-hooks.json` makes every user
+    trust the hook again.
+  - A file that cannot be read is one warning line, as at `SessionStart`.
 - With the host `claude-code` (the default) nothing changes.
 
 **Pointer in `AGENTS.md`.** Each scope whose rules file exists keeps one managed block in

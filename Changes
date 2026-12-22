@@ -31,6 +31,10 @@ Revision history for skilletor and Skilletor, its Perl distribution
   - The sync report, status and hook context name skilletor discard and
     skilletor detach and leave the choice to the user. status says missing
     for a held skill whose files are all gone.
+  - Under Codex, a session that moves into another checkout between turns
+    gets that checkout's project rules at the start of the next prompt's
+    context, once per move, with a line saying that they replace those of
+    the checkout it came from and which file to read if Codex cuts them.
 
 0.11.4    2026-12-19 06:12:13Z
   - On Windows, a git source that runs into its time limit ends the real git
