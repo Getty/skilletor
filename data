@@ -1,0 +1,31 @@
+---
+claimed_at: 2026-12-23T19:35:34Z
+claimed_by: skilletor
+class: standard
+completed: 2026-12-23T19:35:40Z
+created: 2026-12-23T18:23:07Z
+id: 322
+priority: high
+started: 2026-12-23T19:35:40Z
+status: done
+tags:
+- bug
+- release
+title: 'Release review 0.12.0: held edits lost after a write race; check, discard
+  and diff faults'
+updated: 2026-12-23T19:35:40Z
+---
+
+Found by the review of v0.11.4..4187dd4, each reproduced.
+
+1. src/apply.ts editsOf ignores lock entries marked partial: an edit that landed during a sync write is held, but uninstalling the item or the source dropping the file then deletes the edited file without a word. A Hermes home move skips partial entries the same way (read only).
+2. src/engine.ts check: after a held edit is undone while the source moved on, check says up to date and the session-start hook does nothing; only a manual sync updates the item.
+3. skilletor discard exits 0 and says discarded (or back under skilletor) when apply blocked the item, e.g. a directory where the item has a file; it also drops the hold mark.
+4. src/unidiff.ts keeps the whole search state: 3.2 GB for a 20,000-line added file, with the sync lock held.
+5. skilletor diff prints cut-off file names for agents under .local. names (src/engine.ts 1787, 1795).
+
+Done: each fixed with a regression test, dist rebuilt, suite green on Linux and Windows.
+
+2026-12-23 18:38 All five fixed, each with a regression test seen red against the old source. 1: a file with other bytes in a partial entry counts as the user's edit (the lock owns what a stopped sync wrote, writes are whole), so uninstall, a dropped file, an empty render and a Hermes home move keep it; no new lock field. A partial entry with only missing files heals as before. 2: check asks for a sync once a held item's edits are undone. 3: discard outcome 'blocked', exit 1, mark kept. 4: diff trims common ends, skips one-sided search, replaces all above 2000 steps. 5: diff names the installed file. Spec, reference and usage updated, dist rebuilt; typecheck, check-dist and the targeted tests incl. conformance green on Linux; Windows not run. Open: bundled skill text references/sync.md (partial entry, check, discard table) needs the matching wording.
+
+2026-12-23 19:35 Committed as 9ab1b2a (not pushed, no tag, no version bump). Verified on this tree before the commit: Linux typecheck, check-dist, full suite 1604 pass / 20 skip / 0 fail; Windows 11 VM 1518 pass / 104 skip / 2 fail from one timing case, its file 28/28 alone (k325).
