@@ -1,6 +1,8 @@
 Revision history for skilletor and Skilletor, its Perl distribution
 
 {{$NEXT}}
+
+0.12.0    2026-12-23 19:38:01Z
   - A Hermes skill changed in place, by you or by Hermes' agent, is now kept
     instead of overwritten: it is "held", with no update and no removal, also
     after uninstall. The new keepLocalEdits config key picks the targets that
