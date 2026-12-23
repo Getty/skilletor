@@ -1,0 +1,15 @@
+---
+class: standard
+created: 2026-12-23T19:55:19Z
+id: 326
+priority: medium
+status: backlog
+tags:
+- tests
+- macos
+title: 'macOS: a cancelled SessionStart ended 0 instead of by SIGTERM (k251 test),
+  once in CI'
+updated: 2026-12-23T19:55:19Z
+---
+
+CI run 51423324779, attempt 1, on 63d5b1a, macos-latest: test/sync-lock-stop.test.ts:224 got {code: 0, signal: null}, expected {code: null, signal: SIGTERM}, after 107 ms. The same src/ and test/ were green on 9ab1b2a. Same family as k291/k293 (the group stop reaches git before the holder). To clarify: does the session-start hook path miss what k293 fixed for sync, or did the run end before the signal came? The first is a product fault (a cancelled hook reports success), the second a test fault. Done: cause shown, fixed on the right side, the case made certain instead of timed.
