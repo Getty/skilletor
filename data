@@ -1,0 +1,15 @@
+---
+class: standard
+created: 2026-12-23T18:23:13Z
+id: 323
+priority: medium
+status: backlog
+tags:
+- codex
+- hooks
+title: 'Codex: resuming a session in another checkout leaves the old project rules
+  in force'
+updated: 2026-12-23T18:23:13Z
+---
+
+Review of v0.11.4..4187dd4, src/hooks.ts around line 214. Start a Codex session in checkout A, resume it in B: neither the resume nor the next prompt delivers the rules of B or says that those of A no longer apply, because the resume records the new directory and the prompt then sees no move. Not a regression; a gap beside k155 and k315.
