@@ -1,0 +1,15 @@
+---
+class: standard
+created: 2026-12-23T18:23:21Z
+id: 324
+priority: low
+status: backlog
+tags:
+- hermes
+- cli
+title: status stops at an unreadable file in a Hermes skill; status and diff look
+  in the new Hermes home before the next sync
+updated: 2026-12-23T18:23:21Z
+---
+
+Review of v0.11.4..4187dd4. (1) src/engine.ts around line 1313: a file without read permission in a Hermes skill makes status print EACCES and exit 1; 0.11.4 still printed the status. (2) After HERMES_HOME changes, status and diff report every skill as missing until the next sync, while discard and detach say that the home moved. (3) docs: a copy detached in a project keeps the .gitignore skilletor wrote, so git status does not show it; one sentence is enough.
