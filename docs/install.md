@@ -72,9 +72,10 @@ What is released, what is switched on, and what is tested where:
   themselves, and the hook lines of Claude Code (through `getty-bun.cmd`, under PowerShell
   and Git Bash) and of Codex and the Hermes adapter (through `getty-bun.ps1`) run against an
   installed Bun. The Hermes support is
-  tested against a real Hermes Agent on Linux only, on a machine that has one
-  (`test/hermes-real.test.ts`, skipped in CI). Live Claude Code, Codex and Hermes sessions are
-  not part of CI.
+  tested against a real Hermes Agent on Linux, on a machine that has one
+  (`test/hermes-real.test.ts`, skipped in CI), and was run on Windows 11 with Hermes v1.0.7 on
+  the command line (not Hermes Desktop) on 2026-12-23. Live Claude Code, Codex and Hermes
+  sessions are not part of CI.
 
 ## Requirements
 

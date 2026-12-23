@@ -930,3 +930,27 @@ test("k302: check asks up to 8 sources at once: N hanging remotes cost about cei
     e.tmp.cleanup();
   }
 });
+
+// Asserts: an edit held an item at v1 while its source moved to v2 – read, so "unchanged" from then
+// on. The edit undone, the next SessionStart installs v2, and the one after is quiet.
+test("k322: session-start brings the update a held edit kept out once the edit is undone", async () => {
+  const e = env();
+  try {
+    const repo = gitSource(e.tmp.dir, "g", { "skills/foo/SKILL.md": SKILL("foo") });
+    e.writeCfg("user", { sources: { g: { git: repo.url } }, install: { skills: ["foo@g"] }, checkInterval: 0, keepLocalEdits: ["claude"] });
+    await e.session();
+    const file = e.userFile("skills/foo/SKILL.md");
+    const v1 = readFileSync(file);
+    writeFileSync(file, "mine\n");
+    repo.push({ "skills/foo/SKILL.md": SKILL("foo", "V2") });
+    assert.equal((await e.session()).systemMessage, "skilletor: 1 item(s) held (local edits)");
+    assert.deepEqual(await e.session(), {}, "held: quiet");
+
+    writeFileSync(file, v1);
+    assert.equal((await e.session()).systemMessage, "skilletor: 1 item(s) updated");
+    assert.equal(readFileSync(file, "utf8"), SKILL("foo", "V2"));
+    assert.deepEqual(await e.session(), {});
+  } finally {
+    e.tmp.cleanup();
+  }
+});

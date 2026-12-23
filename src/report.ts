@@ -397,14 +397,17 @@ export function reportHook(report: SyncReport, where?: string): { systemMessage?
  *  back, the render over it; `reattached-empty`: a detached copy taken back while its item renders
  *  empty – a skip entry now, nothing written or deleted; `nothing`: no local edits, not detached; `no-render`: its source or
  *  template gave no render (a warning says why); `hermes-home-moved`: a Hermes copy while the
- *  Hermes home differs from the last sync's. `kept`: files the render lacks, left as they are. */
+ *  Hermes home differs from the last sync's; `blocked`: a directory stands where a file of the item
+ *  belongs (`blockedBy`), so nothing of it was written and it stays held or detached (k322).
+ *  `kept`: files the render lacks, left as they are. */
 export interface DiscardCopy {
   key: string;
   scope: "user" | "project";
   outcome: "discarded" | "reinstalled" | "removed" | "reattached" | "reattached-empty" | "nothing" | "no-render" |
-    "hermes-home-moved";
+    "hermes-home-moved" | "blocked";
   removal?: "undeclared" | "renders-empty";
   kept?: string[];
+  blockedBy?: string[];
 }
 
 /** What `skilletor detach` did with one copy of an item (k311). `detached`: the lock entry now owns
@@ -420,7 +423,7 @@ export interface DetachCopy {
 
 /** Did discard or detach leave a copy undone that a later run can do (exit 1)? */
 export function copyFailed(c: DiscardCopy | DetachCopy): boolean {
-  return c.outcome === "no-render" || c.outcome === "hermes-home-moved";
+  return c.outcome === "no-render" || c.outcome === "hermes-home-moved" || c.outcome === "blocked";
 }
 
 const HOME_MOVED = "the Hermes home changed since the last sync (run skilletor sync first)";
@@ -441,6 +444,7 @@ export function discardText(copies: DiscardCopy[]): string {
       case "nothing": return `${head}nothing to discard`;
       case "no-render": return `${head}not discarded: no render to put over it (see the warning)`;
       case "hermes-home-moved": return `${head}not discarded: ${HOME_MOVED}`;
+      case "blocked": return `${head}not discarded, nothing written: ${(c.blockedBy ?? []).join(", ")} is not a file (move or remove it yourself, then run it again)`;
     }
   }).join("\n");
 }

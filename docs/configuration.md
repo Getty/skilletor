@@ -159,7 +159,7 @@ the user config, the lock, the installed items, the state dir and the detection 
 Only `skill`, `agent` and `rule` are installable — skilletor never syncs hooks,
 `settings.json` or MCP configs (it only adds the plugin requirement to a project's
 `.claude/settings.json`, see [Sharing a project](usage.md#sharing-a-project-require-the-plugin)). An optional `"targets"` key picks the harnesses to install
-for (`claude`, `codex`) — see [Codex](codex.md).
+for (`claude`, `codex`, `hermes`) — see [Codex](codex.md) and [Hermes](hermes.md).
 
 A source's `git`, `ref` or `local`, when present, must be a non-empty string (omit `ref`
 for the remote's HEAD, never `""`), and `url` an `https://` URL; a `path` (see [Skills

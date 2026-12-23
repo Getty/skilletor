@@ -206,10 +206,9 @@ function applyPlan(plan: PlanItem[], opts: ApplyOptions, lockPath: string, oldLo
   /** Is the key's old entry the user's own copy (k311), not taken back by this plan? */
   const detached = (key: string): boolean => Boolean(oldLock[key]?.detached) && !(opts.reattach?.(key) ?? false);
   /** The local edits of a lock entry whose key keeps them (k309), else none: never for a skip
-   *  entry, a rules section or a partial entry – what a sync that stopped midway left is no base
-   *  to tell an edit from its own half-done work. */
+   *  entry or a rules section. */
   const editsOf = (key: string, entry: LockEntry | undefined): LocalEdit[] =>
-    keeps(key) && entry && !entry.skipped && !entry.block && !entry.partial && !entry.detached ? localEdits(key, rootFor(key), entry) : [];
+    keeps(key) && entry && !entry.skipped && !entry.block && !entry.detached ? localEdits(key, rootFor(key), entry) : [];
   // Entries no longer declared that hold local edits stay as they are (k309): removing them would
   // lose the edits. Files only the disk has stay anyway (k310): the removal deletes the lock's.
   const heldGone = new Map<string, LocalEdit[]>();
@@ -484,7 +483,11 @@ const DESKTOP_FILES = new Set([".ds_store", "thumbs.db", "desktop.ini"]);
  * differ, or that is no file any more (a link, a directory, a link or file above it inside the
  * item's own path – then that path); a file gone; and, in the item's own directory (a skill's),
  * every file or link the entry does not hold, transient directories and a file manager's own files
- * aside. The executable bit is no edit: the lock hashes bytes only. Reads, never writes. `root` in
+ * aside. The executable bit is no edit: the lock hashes bytes only. Of a partial entry (spec §6.2)
+ * only a file with other bytes is an edit (k322): the lock owns each file the stopped sync wrote and
+ * every write is whole, so those bytes are the user's (an edit during the writes, k310, or after
+ * them) – a file gone, or a directory in its place, may be that sync's own half-done work, which
+ * the next one finishes. Reads, never writes. `root` in
  * any spelling, as `apply` takes it (k312: `C:\…\home/hermes-a`, a trailing separator).
  */
 export function localEdits(key: string, root: string, entry: LockEntry): LocalEdit[] {
@@ -493,6 +496,7 @@ export function localEdits(key: string, root: string, entry: LockEntry): LocalEd
   const found = new Map<string, LocalEdit["change"]>();
   for (const [rel, hash] of Object.entries(entry.files)) {
     const at = inspect(root, rel, own);
+    if (entry.partial && at.kind !== "file") continue;
     if (at.kind === "absent") found.set(rel, "deleted");
     else if (at.kind === "blocked") found.set(at.path, "modified");
     else if (at.kind !== "file" || hashBuffer(readFileSync(safeJoin(root, rel))) !== hash) found.set(rel, "modified");
@@ -527,23 +531,12 @@ export function heldEdits(key: string, root: string, entry: LockEntry, output: M
 /**
  * The local edits a sync without `force` would hold a copy for now (k311, `skilletor discard`), or
  * none, as `apply` decides it: against `output`, the copy's render – undefined when the sync would
- * remove the copy (no longer declared, or rendering empty now). A partial entry is held only for a
- * file of the render whose bytes are neither the lock's nor the render's (the write loop's check,
- * k310); a skip entry, a rules section and a detached copy never.
+ * remove the copy (no longer declared, or rendering empty now). A skip entry, a rules section and a
+ * detached copy never.
  */
 export function wouldHold(key: string, root: string, entry: LockEntry, output: Map<string, Buffer> | undefined): LocalEdit[] {
   root = resolvePath(root);
   if (entry.skipped || entry.block || entry.detached) return [];
-  if (entry.partial) {
-    const raced: LocalEdit[] = [];
-    for (const [rel, buf] of output ?? []) {
-      const locked = entry.files[rel];
-      if (locked === undefined || inspect(root, rel, ownPath(key)).kind !== "file") continue;
-      const disk = hashBuffer(readFileSync(safeJoin(root, rel)));
-      if (disk !== locked && disk !== hashBuffer(buf)) raced.push({ path: rel, change: "modified" });
-    }
-    return raced;
-  }
   const edits = output ? heldEdits(key, root, entry, output) : localEdits(key, root, entry);
   return holds(edits) ? edits : [];
 }

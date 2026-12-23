@@ -31,13 +31,15 @@ count again until a sync runs anyway – also when nothing of that source got in
 `diff` prints, per copy of the item with local edits (`keepLocalEdits`, [Edited in
 place](usage.md#edited-in-place-held-not-overwritten)) – held, or with files only the disk has –
 a unified diff of the render (`a/`) against the files on disk (`b/`), under a `#` line naming
-the lock key and scope; nothing for an item without local edits, with a warning on stderr for a
+the lock key and scope; a file whose line ends all differ gets its own `#` line saying so, and
+hunks for the other changes only; nothing for an item without local edits, with a warning on stderr for a
 held one that has no render (no longer declared, rendering empty) – exit 0 either way. A name no scope declares or installs, or a type
 other than `skill`, `agent` or `rule`, is exit 2. It writes nothing, and holds the sync lock
 while it reads the sources. `status --json` lists held items under `held` and items with only
 added files under `extraFiles`, a sync's `--json` held items under `held` with `target`, `paths`,
 `sourceMoved`, `removal`, `missing`, and `announce` on the first
-report of a hold or of its source moving (the one the hooks pass on); `check` does not count them.
+report of a hold or of its source moving (the one the hooks pass on); `check` does not count them
+until their edits are undone – then a sync is due.
 `discard` and `detach` act on every copy of the item in the scopes `--scope` names – one per
 target – or on the one `--target` names, under the sync lock, and print a line per copy:
 `<lock key> (<scope> scope): <what happened>`. `discard` gives each copy a sync holds for its
@@ -48,8 +50,9 @@ a detached one taken back (`back under skilletor` – while its item renders emp
 entry is written and all its files stay); files the render lacks stay and are named.
 The hold ends; no other item, copy or file is touched. A copy without local edits is `nothing to
 discard`, and so is the whole run when no copy is left to name. It reads the sources as a sync
-does; a copy whose source it cannot read, or a Hermes copy after the Hermes home changed (sync
-first), is not discarded – exit 1. `detach` keeps each installed copy's files as they are and
+does; a copy whose source it cannot read, one with a directory where a file of the item belongs
+(move or remove it yourself), or a Hermes copy after the Hermes home changed (sync first), is
+not discarded – exit 1. `detach` keeps each installed copy's files as they are and
 turns its lock entry into one without files, marked `"detached": true` (source, version and `via`
 kept): no sync writes, deletes, holds or reports it again, `check` counts no drift for it, and
 `status` shows `- <key> @<source> (detached: your own copy, without updates)`

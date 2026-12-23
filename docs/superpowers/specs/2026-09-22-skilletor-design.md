@@ -745,8 +745,8 @@ a file whose bytes match but whose bit does not is rewritten and its item report
 updated – never as an overwritten local edit, since no bytes of the user's are lost. A mode
 change in a source moves its version (a commit, a new archive; a `local` source is always
 re-rendered), so the source test of §14.3 sees it; a `chmod` of an installed file is like
-a local edit, which `check` does not see either – it never reads installed files – and the
-next sync that runs undoes it. A hash over bytes and mode would have made every file an
+a local edit, which `check` does not see either – it reads no installed files but a held
+item's (§14.3) – and the next sync that runs undoes it. A hash over bytes and mode would have made every file an
 earlier version installed read as locally edited in the first sync. What an earlier version
 installed gets its bits in the first session after the upgrade (k107): the render format in
 the render-inputs record (§14.3) moved with k99, so `check` counts every scope in use once,
@@ -813,9 +813,11 @@ has recorded the new format, no further sync runs for it.
   check runs before the item's first write; should a file of the item turn out, in the write
   loop, to hold bytes that are neither the lock's nor the render's (an edit since the check),
   the item is held there (k310): no further file of it is written, the lock owns what landed
-  with the entry marked partial (as after an error, §6.2). Never held by the check: a plugin
-  item (`plugin:`), a Codex rules section, an entry left partial (§6.2 – the write loop still
-  holds it), a detached entry (below), and every item under `--force`, which overwrites the
+  with the entry marked partial (as after an error, §6.2). Of a partial entry, that one or one an
+  error left, the check takes only a file whose bytes are not the lock's for an edit (k322): the
+  lock owns what the stopped sync wrote and every write is whole, so they are the user's; a file
+  gone may be that sync's own work, and the next one finishes it. Never held by the check: a
+  plugin item (`plugin:`), a Codex rules section, a detached entry (below), and every item under `--force`, which overwrites the
   edited files, restores the deleted ones (reinstalls a missing item) and removes as before –
   files the render lacks stay. Other targets behave, and report, byte for byte as before. The
   sync report lists held items under `held` (target, item, paths as the report shows paths,
@@ -838,7 +840,9 @@ has recorded the new format, no further sync runs for it.
   (as an unreachable source's, §6.1), so no other item, copy or conflict is written; no
   gitignore block, settings file, rules file or state record but `held.json` changes. The mark
   of each such copy leaves `held.json`. A copy whose source cannot be read now (kept) or a Hermes
-  copy while the Hermes home differs from the recorded one (§16.2) is left as it is (exit 1).
+  copy while the Hermes home differs from the recorded one (§16.2) is left as it is (exit 1); so
+  is one with a directory where a file of the item belongs, which blocks it with `force` too: its
+  hold and mark stay (k322).
   *detach* reads no source: each installed copy of the item (every target, `--target` for one)
   keeps its files; its lock entry becomes `{ source, version, files: {}, detached: true }`
   (`via` kept) when the config still declares it, and goes from the lock when it does not
@@ -1300,7 +1304,8 @@ source read – `(held (local edits): <path> <change>, …)` after a declared it
 declared; held (local edits): …)` after an orphan; `--json` lists them per scope under `held`
 (`key`, `paths`). An item whose only edits are files the lock does not know (k310) is marked
 `(local edits, not held: <path> added, …)`, in `--json` under `extraFiles` (`key`, `paths`). `check` does not count a drift of an entry the last sync held (its record in
-`held.json`, §6.5) – an orphan, a missing or layout drift – whatever `unreached.json` holds.
+`held.json`, §6.5) – an orphan, a missing or layout drift – whatever `unreached.json` holds, while
+its local edits are on disk; once they are undone it asks for a sync (§14.3, k322).
 
 `diff [type:]<name>` (k309) runs a sync's steps up to its plan – config, trust, sources,
 render – under the sync lock, writes nothing (no target, lock or state record), and prints for
@@ -1308,7 +1313,11 @@ each copy of the item with local edits – held (an entry the write loop left pa
 or with files only the disk has – a unified diff (three lines of context, `diff -u` format, skilletor's
 own) of the render (`a/<path in the item>`, `/dev/null` for a file it lacks) against the files
 on disk (`b/…`), under the line `# <key> (<scope> scope): a/ is the current render, b/ the files
-in <item path>`; a file that is no UTF-8 text is `Binary files a/x and b/x differ`. Every path
+in <item path>`; a file that is no UTF-8 text is `Binary files a/x and b/x differ`. When one
+side's line ends are all CRLF and the other side has LF ones and no CR (Hermes on Windows writes a
+whole file back with CRLF, k322), the line `# <path in the item>: line ends are CRLF on disk, LF in
+the render` (or `LF on disk, CRLF in the render`) comes before its `---`, and the hunks compare the
+text without them – no hunks when nothing else differs; mixed line ends are shown as they are. Every path
 where render and disk differ is shown, not only the edits. The name matches ignoring case,
 `type:` narrows it, `--scope` too. An item without local edits prints nothing; a held one without a
 render (no longer declared, rendering empty) is a warning on stderr; both exit 0. A name no
@@ -1327,9 +1336,10 @@ detach: `detached — your own copy now, without updates; skilletor discard <nam
 stay`, `already detached`, `not installed, nothing to detach`, `not detached: a Codex rule is a
 section of the rules file skilletor assembles`, `not detached: a plugin skill is a file of the
 repository`; either: `not … : the Hermes home changed since the last sync (run skilletor sync
-first)`. No copy to name: `nothing to discard|detach`. Warnings go to stderr. Exit 2 for an
-unknown name or type (as `diff`), 1 when a copy was left for no render or a moved Hermes home,
-else 0.
+first)`; discard: `not discarded, nothing written: <paths> is not a file (move or remove it
+yourself, then run it again)`. No copy to name: `nothing to discard|detach`. Warnings go to stderr. Exit 2 for an
+unknown name or type (as `diff`), 1 when a copy was left for no render, a moved Hermes home
+or a directory in the way, else 0.
 
 **Argument hygiene** (#55): `-h`/`--help` anywhere in the arguments prints help (that
 command's help where one exists, else the general usage) and does nothing else – `sync
@@ -1831,7 +1841,11 @@ Every item type has a Codex form, so there is no "not installed for Codex" note 
   drift counts until a sync finishes. Drift kept by a source that could not be resolved or
   scanned stays counted, so each session retries it; drift that needs an untrusted source is
   not counted – the trust request stands for it. Drift of an entry the last sync held for its
-  local edits (§6.3) is never counted, whatever the record says: it waits for the user.
+  local edits (§6.3) is not counted, whatever the record says: it waits for the user. Once those
+  edits are undone (or an archived skill is back) the entry itself counts (k322): the sync that
+  held it recorded the moved source as read, so nothing else would bring the update. `check`
+  reads the files of the entries in `held.json` for that, and no others. The sync it asks for
+  drops the mark – also when it could not update the item although it read every source.
 - **A source moved** means: since the last sync read it (k80). Each sync records per lock in
   `sources-read.json` (§6.5) the version of every source it resolved and scanned, with the
   backend it read it through (kind, address, and a git source's ref) and the `path` it scanned

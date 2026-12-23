@@ -2,7 +2,8 @@
 
 skilletor also installs for NousResearch [Hermes Agent](https://github.com/NousResearch/hermes-agent)
 (`hermes`): **skills**, in both scopes, from the same sources and the same `skilletor.json`.
-The Hermes support is tested on Linux only.
+The Hermes support is tested on Linux and, with Hermes v1.0.7 on the command line, on Windows 11
+(not in Hermes Desktop, and not on macOS).
 
 **Hermes is opt-in.** It is never auto-detected on the machine; name it in the `targets`
 of `~/.claude/skilletor.json`, together with every other harness you use, since user
@@ -75,7 +76,7 @@ User-scope skills go to one Hermes home. Which one:
 2. else the home the last sync ran under (skilletor remembers it in
    `~/.claude/skilletor/hermes-home.json` when it is not the default);
 3. else the default Hermes itself uses: `~/.hermes`; on native Windows
-   `%LOCALAPPDATA%\hermes`, as in Hermes (the Hermes support is tested on Linux only).
+   `%LOCALAPPDATA%\hermes`, as in Hermes.
 
 So a Hermes started with a home of its own (a service unit, a development home) is served
 by every later sync, also by the one a Claude Code or Codex session start runs: you need

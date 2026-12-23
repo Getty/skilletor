@@ -194,7 +194,7 @@ longer declared or rendering empty, `missing` for one whose every file is gone).
 the item `(held (local edits): <paths>)` – `missing (<paths>)` for one whose every file is
 gone – and one it does not hold but with added files
 `(local edits, not held: <path> added)` (`--json`: `extraFiles`); `check` does not count a held
-item as a reason to sync. The hooks tell the model about a hold once,
+item as a reason to sync until its edits are undone. The hooks tell the model about a hold once,
 when they first see it, and again when its source moves – asking it to tell you and leave the
 decision to you; under Hermes they add `hermes curator ledger --skill <name>`, which says who
 changed the skill and when. They never discard or detach anything themselves.
@@ -202,7 +202,9 @@ changed the skill and when. They never discard or detach anything themselves.
 `skilletor diff <name>` (`skill:`, `agent:` or `rule:` in front when names clash, `--scope` to
 narrow) prints, for each copy with local edits, a unified diff of what the sync would write
 (`a/`) against the files on disk (`b/`); nothing for an item without local edits (exit 0), exit
-2 for a name no scope declares or installs.
+2 for a name no scope declares or installs. A file written back with other line ends throughout
+(Hermes on Windows does that) gets one line saying so, `# SKILL.md: line ends are CRLF on disk, LF
+in the render`, and the diff then shows only the lines whose text changed.
 
 Then you decide, per item – doing nothing keeps it held, without updates:
 

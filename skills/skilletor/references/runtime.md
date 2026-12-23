@@ -33,8 +33,10 @@ part.
 | Windows (x64) | Claude Code hooks (PowerShell or Git Bash as the hook shell); Codex hooks; Hermes hooks from a checkout; the CLI through `getty-bun.ps1` (below) | no `skilletor` command (`bin/skilletor`, `install.sh` are `sh`); Claude Code hooks there not yet verified under Claude Code itself |
 | Alpine (musl), Windows on ARM | — | everything: `getty-bun: unsupported target …` |
 
-On Linux these lines ran under Claude Code, Codex and Hermes; on macOS and Windows on CI
-runners only. Report any `getty-bun: ` or `agent-bun-runtime: ` line verbatim.
+On Linux these lines ran under Claude Code, Codex and Hermes; on macOS on CI runners only; on
+Windows on CI runners and, on 2026-12-23, under Hermes v1.0.7 on Windows 11 (command line, not
+Hermes Desktop): the plugin's hooks, held edits, `diff`, `discard`, `detach`, the curator
+archive. Report any `getty-bun: ` or `agent-bun-runtime: ` line verbatim.
 
 ## A line starting `getty-bun: `
 

@@ -15,7 +15,7 @@ import { hashBuffer } from "../src/fsutil.ts";
 import { readLock, serializeLock } from "../src/lock.ts";
 import { check, detachItems, diffItems, discardItems, status, sync, type EngineContext } from "../src/engine.ts";
 import { State } from "../src/state.ts";
-import { discardText, reportHook, reportText } from "../src/report.ts";
+import { copyFailed, discardText, reportHook, reportText } from "../src/report.ts";
 import { runHook, type HookContext } from "../src/hooks.ts";
 import { SKILL_GITIGNORE } from "../src/gitignore.ts";
 import type { Harness } from "../src/targets.ts";
@@ -328,8 +328,8 @@ test("apply: a held item no longer declared, or rendering empty, is not removed"
 });
 
 // A partial entry (spec §6.2, k71) is what a sync that stopped midway left: no base to tell an
-// edit from that sync's own half-done work, so the next sync finishes the item as before.
-test("apply: a partial lock entry is never held", () => {
+// absent file from that sync's own half-done work, so the next sync finishes the item as before.
+test("apply: a partial lock entry without an edited file is not held: the sync finishes it", () => {
   const t = installed();
   try {
     const lock = JSON.parse(t.lock);
@@ -344,14 +344,12 @@ test("apply: a partial lock entry is never held", () => {
   }
 });
 
-// S3 (k310): the write loop itself never overwrites a file of a kept item whose bytes are neither
-// the lock's nor the render's. A partial entry skips the check before the writes, so it reaches
-// that loop with an edit in place: the files before the edited one land, the edited one and every
-// file after it stay, the entry stays partial – the lock owns what landed, as after an error
-// mid-item (spec §6.2) – and the item is reported held. The next sync holds it again; --force
-// overwrites it. (The race this guards – an edit between the check and the writes – is driven in
+// k322: a file of a partial entry whose bytes are not the lock's is the user's edit – the lock owns
+// what the stopped sync wrote, and each write is whole. The check holds the item like any other:
+// nothing written, the entry as it was, still partial. The next sync holds it again; --force
+// overwrites it. (An edit between the check and the writes is driven in
 // keep-local-edits-race.test.ts.)
-test("apply: a partial entry with an edited file is held in the write loop – what landed stays locked, partial", () => {
+test("apply: a partial entry with an edited file is held, nothing written, until --force", () => {
   const t = installed({ "skills/foo/a.md": "a1\n", "skills/foo/b.md": "b1\n", "skills/foo/c.md": "c1\n" });
   try {
     const lock = JSON.parse(t.lock);
@@ -362,11 +360,11 @@ test("apply: a partial entry with an edited file is held in the write loop – w
     const res = apply([item("hermes", "skill", "foo", v2)], hermesKeeps(t.dir));
     assert.deepEqual(res.held, [{ key: "hermes:skills/foo", paths: [{ path: "skills/foo/b.md", change: "modified" }], sourceMoved: true }]);
     assert.deepEqual([res.updated, res.overwritten, res.unchanged], [[], [], ["hermes:skills/foo"]]);
-    assert.deepEqual(res.written, [{ key: "hermes:skills/foo", path: "skills/foo/a.md" }]);
-    assert.deepEqual([t.read("skills/foo/a.md"), t.read("skills/foo/b.md"), t.read("skills/foo/c.md")], ["a2\n", "mine\n", "c1\n"]);
+    assert.deepEqual(res.written, []);
+    assert.deepEqual([t.read("skills/foo/a.md"), t.read("skills/foo/b.md"), t.read("skills/foo/c.md")], ["a1\n", "mine\n", "c1\n"]);
     const h = (s: string) => hashBuffer(Buffer.from(s));
     const entry = readLock(t.lockFile)["hermes:skills/foo"]!;
-    assert.deepEqual([entry.partial, entry.files], [true, { "skills/foo/a.md": h("a2\n"), "skills/foo/b.md": h("b1\n"), "skills/foo/c.md": h("c1\n") }]);
+    assert.deepEqual([entry.partial, entry.files], [true, { "skills/foo/a.md": h("a1\n"), "skills/foo/b.md": h("b1\n"), "skills/foo/c.md": h("c1\n") }]);
 
     const again = apply([item("hermes", "skill", "foo", v2)], hermesKeeps(t.dir));
     assert.deepEqual([again.held.length, again.written], [1, []]);
@@ -756,6 +754,41 @@ test("diffItems: the render against the disk for each held copy; nothing for one
       ["--- /dev/null\n+++ b/notes.md\n@@ -0,0 +1 @@\n+bar notes\n"]);
     assert.deepEqual(await diffItems(m.ctx, { name: "nope" }), { items: [], warnings: [], unknown: true });
     assert.deepEqual(await diffItems(m.ctx, { type: "agent", name: "foo" }), { items: [], warnings: [], unknown: true });
+  } finally {
+    m.cleanup();
+  }
+});
+
+// k322: Hermes on Windows writes a whole LF file back with CRLF, and every line showed as changed.
+// Where one side has only CRLF and the other no CR, one line says so and the hunks compare the
+// text alone, in either direction; mixed line ends are no such file and are shown as they are.
+// The hold does not change: other line ends are other bytes.
+test("k322 diffItems: a file whose line ends all differ gets one line for that, and hunks for the real edit only", async () => {
+  const m = machine();
+  const crlf = (text: string) => text.replace(/\n/g, "\r\n");
+  const diffOf = async () => (await diffItems(m.ctx, { name: "foo" })).items.map((i) => i.diff.split("\n").slice(1).join("\n"));
+  const edited = ["--- a/SKILL.md", "+++ b/SKILL.md", "@@ -3,5 +3,5 @@", " description: foo", " ---", " line 1", "-line 2", "+mine", " line 3", ""];
+  try {
+    await sync(m.ctx);
+    const file = m.hermesFile("foo/SKILL.md");
+    const render = readFileSync(file, "utf8");
+    assert.equal(render, ENGINE_SKILL("line 1\nline 2\nline 3\n"));
+
+    writeFileSync(file, crlf(ENGINE_SKILL("line 1\nmine\nline 3\n")));
+    assert.deepEqual(await diffOf(), [["# SKILL.md: line ends are CRLF on disk, LF in the render", ...edited].join("\n")]);
+
+    writeFileSync(file, crlf(render));
+    assert.deepEqual(await diffOf(), ["# SKILL.md: line ends are CRLF on disk, LF in the render\n"]);
+    assert.deepEqual((await sync(m.ctx)).scopes[0]!.held!.map((h) => h.key), ["hermes:skills/foo"], "still held");
+
+    // Mixed: one line of the disk's file keeps its LF.
+    writeFileSync(file, render.replace("line 2\n", "line 2\r\n"));
+    assert.deepEqual(await diffOf(), [edited.join("\n").replace("+mine", "+line 2\r")]);
+
+    // The reverse: a CRLF source, the disk's file rewritten with LF.
+    writeFileSync(join(m.src, "skills/foo/SKILL.md"), crlf(render));
+    writeFileSync(file, ENGINE_SKILL("line 1\nmine\nline 3\n"));
+    assert.deepEqual(await diffOf(), [["# SKILL.md: line ends are LF on disk, CRLF in the render", ...edited].join("\n")]);
   } finally {
     m.cleanup();
   }
@@ -1204,6 +1237,190 @@ test("another Hermes home: a recorded old home in another spelling keeps its edi
     assert.equal(readFileSync(m.hermesFile("foo/SKILL.md"), "utf8"), "mine\n");
     assert.equal(existsSync(m.hermesFile("bar")), false);
     assert.match(r.scopes[0]!.warnings.join("\n"), /: 1 item\(s\) removed from the old home, 1 item\(s\) with local edits left there as they are \(hermes:skills\/foo\)/);
+  } finally {
+    m.cleanup();
+  }
+});
+
+// ---- release review of 0.12.0 (k322) ------------------------------------------------------------
+
+/** Marks the user lock's entry of `key` partial, as a sync that stopped inside the item leaves it. */
+function markPartial(m: ReturnType<typeof machine>, key: string): void {
+  const lockFile = join(m.home, ".claude/skilletor.lock.json");
+  const lock = JSON.parse(readFileSync(lockFile, "utf8"));
+  lock[key].partial = true;
+  writeFileSync(lockFile, JSON.stringify(lock));
+}
+
+// An edited file of a partial entry is never deleted without a word: another Hermes home leaves the
+// item in the old one, and an uninstall holds it (status says so, discard removes it). A partial
+// entry without an edit – a stopped sync's own work, a file still missing – goes as before.
+test("k322: a partial entry with an edit survives a Hermes home move and an uninstall; one without goes", async () => {
+  const m = machine();
+  try {
+    await sync(m.ctx);
+    writeFileSync(m.hermesFile("foo/SKILL.md"), "mine\n");
+    rmSync(m.hermesFile("bar/SKILL.md"));
+    markPartial(m, "hermes:skills/foo");
+    markPartial(m, "hermes:skills/bar");
+    m.config([]);
+    const r = await sync(m.ctx);
+    assert.deepEqual(r.scopes[0]!.removed.map((i) => i.key), ["hermes:skills/bar"]);
+    assert.deepEqual(r.scopes[0]!.held?.map((h) => [h.key, h.removal]), [["hermes:skills/foo", "undeclared"]]);
+    assert.equal(readFileSync(m.hermesFile("foo/SKILL.md"), "utf8"), "mine\n");
+    assert.deepEqual(status(m.ctx).scopes[0]!.held?.map((h) => h.key), ["hermes:skills/foo"]);
+
+    const b = join(m.tmp.dir, "home-b");
+    mkdirSync(b);
+    const moved = await sync({ ...m.ctx, hermesHome: b });
+    assert.equal(readFileSync(m.hermesFile("foo/SKILL.md"), "utf8"), "mine\n");
+    assert.match(moved.scopes[0]!.warnings.join("\n"), /1 item\(s\) with local edits left there as they are \(hermes:skills\/foo\)/);
+  } finally {
+    m.cleanup();
+  }
+  const d = machine();
+  try {
+    await sync(d.ctx);
+    writeFileSync(d.hermesFile("foo/SKILL.md"), "mine\n");
+    markPartial(d, "hermes:skills/foo");
+    d.config(["bar"]);
+    assert.deepEqual((await discardItems(d.ctx, { name: "foo" })).copies,
+      [{ key: "hermes:skills/foo", scope: "user", outcome: "removed", removal: "undeclared" }]);
+    assert.equal(existsSync(d.hermesFile("foo")), false);
+  } finally {
+    d.cleanup();
+  }
+});
+
+// The hold kept v2 out while the sync recorded v2 as read. The user puts the file back – or the
+// archived skill – so nothing holds v1 any more: check asks for the one sync that installs v2, and
+// SessionStart runs it. While the edit stands, check stays quiet. A git source would say
+// "unchanged" here; `local: true` leaves the local source out the same way.
+test("k322: check asks for a sync once a held item's edits are undone, and then no more", async () => {
+  const m = machine();
+  const due = async () => (await check(m.ctx, { local: true })).declaredChanged;
+  try {
+    await sync(m.ctx);
+    const v1 = readFileSync(m.hermesFile("foo/SKILL.md"));
+    writeFileSync(m.hermesFile("foo/SKILL.md"), "mine\n");
+    mkdirSync(m.hermesFile(".archive"));
+    renameSync(m.hermesFile("bar"), m.hermesFile(".archive/bar"));
+    m.skill("foo", "foo v2\n");
+    m.skill("bar", "bar v2\n");
+    await sync(m.ctx);
+    assert.equal(await due(), undefined, "held: waits for the user");
+
+    writeFileSync(m.hermesFile("foo/SKILL.md"), v1);
+    assert.deepEqual(await due(), ["user"], "the edit undone");
+    await sync(m.ctx, { ifChanged: true });
+    assert.equal(readFileSync(m.hermesFile("foo/SKILL.md"), "utf8"), ENGINE_SKILL("foo v2\n"));
+    assert.equal(await due(), undefined);
+
+    renameSync(m.hermesFile(".archive/bar"), m.hermesFile("bar"));
+    assert.deepEqual(await due(), ["user"], "the archived skill back");
+    await sync(m.ctx, { ifChanged: true });
+    assert.equal(readFileSync(m.hermesFile("bar/SKILL.md"), "utf8"), ENGINE_SKILL("bar v2\n", "bar"));
+    assert.equal(await due(), undefined);
+
+    // No longer declared, its source gone from the config with it: the removal needs neither.
+    writeFileSync(m.hermesFile("foo/SKILL.md"), "mine\n");
+    m.config([], { sources: {} });
+    await sync(m.ctx);
+    assert.equal(await due(), undefined);
+    writeFileSync(m.hermesFile("foo/SKILL.md"), ENGINE_SKILL("foo v2\n"));
+    assert.deepEqual(await due(), ["user"]);
+    await sync(m.ctx, { ifChanged: true });
+    assert.equal(existsSync(m.hermesFile("foo")), false);
+    assert.equal(await due(), undefined);
+  } finally {
+    m.cleanup();
+  }
+});
+
+// The sync check asked for cannot update the item: with its source read (a template error) that
+// one try is all, the mark goes; with its source out of reach the mark stays, so the next session
+// tries again – the update the hold kept out is not lost.
+test("k322: edits undone while the item cannot render cost one sync; while its source is away, one per session", async () => {
+  const m = machine();
+  const due = async () => (await check(m.ctx, { local: true })).declaredChanged;
+  try {
+    await sync(m.ctx);
+    const v1 = readFileSync(m.hermesFile("foo/SKILL.md"));
+    writeFileSync(m.hermesFile("foo/SKILL.md"), "mine\n");
+    m.skill("foo", "foo v2\n");
+    await sync(m.ctx);
+    writeFileSync(m.hermesFile("foo/SKILL.md"), v1);
+    renameSync(m.src, `${m.src}-away`);
+    await sync(m.ctx);
+    assert.deepEqual(await due(), ["user"], "source away: still due");
+    renameSync(`${m.src}-away`, m.src);
+    const good = join(m.src, "skills/foo/SKILL.md");
+    rmSync(good);
+    writeFileSync(`${good}.njk`, "---\nname: foo\ndescription: foo\n---\n{{ vars.nope }}\n");
+    await sync(m.ctx);
+    assert.equal(await due(), undefined, "tried with its source at hand");
+    assert.deepEqual(readFileSync(m.hermesFile("foo/SKILL.md")), v1);
+  } finally {
+    m.cleanup();
+  }
+});
+
+// A directory where a file of the item belongs blocks the whole item, force or not (spec §6.3):
+// discard wrote nothing, so it says so, keeps the hold and its mark, and fails (exit 1) – for a
+// held copy and for a detached one, whose entry stays detached.
+test("k322: discard of a copy blocked by a directory is not a success: blocked, the hold kept", async () => {
+  const m = machine();
+  try {
+    await sync(m.ctx);
+    writeFileSync(m.hermesFile("foo/.gitignore"), "mine\n");
+    writeFileSync(m.hermesFile("foo/notes.md"), "learned\n");
+    rmSync(m.hermesFile("foo/SKILL.md"));
+    mkdirSync(m.hermesFile("foo/SKILL.md"));
+    await sync(m.ctx);
+    const marks = heldMarks(m);
+    const lock = userLock(m);
+    const blocked = { key: "hermes:skills/foo", scope: "user", outcome: "blocked", blockedBy: [".hermes/skills/foo/SKILL.md"] };
+    const r = await discardItems(m.ctx, { name: "foo" });
+    assert.deepEqual(r, { copies: [blocked], warnings: [] });
+    assert.equal(discardText(r.copies), "hermes:skills/foo (user scope): not discarded, nothing written: " +
+      ".hermes/skills/foo/SKILL.md is not a file (move or remove it yourself, then run it again)");
+    assert.equal(copyFailed(r.copies[0]!), true, "exit 1");
+    assert.equal(readFileSync(m.hermesFile("foo/.gitignore"), "utf8"), "mine\n");
+    assert.deepEqual([Object.keys(marks), heldMarks(m), userLock(m)], [["hermes:skills/foo"], marks, lock]);
+
+    await detachItems(m.ctx, { name: "foo" });
+    assert.deepEqual((await discardItems(m.ctx, { name: "foo" })).copies, [blocked]);
+    assert.equal(userLock(m)["hermes:skills/foo"]!.detached, true);
+
+    rmSync(m.hermesFile("foo/SKILL.md"), { recursive: true });
+    assert.deepEqual((await discardItems(m.ctx, { name: "foo" })).copies.map((c) => c.outcome), ["reattached"]);
+  } finally {
+    m.cleanup();
+  }
+});
+
+// A file item's file is not at its key's path: `.local.` in front (spec §6.4), `.toml` for a Codex
+// agent. diff names the file that is there, never a cut-off name.
+test("k322: diff names an agent's and a rule's installed file", async () => {
+  const m = machine(["claude", "codex"], { keepLocalEdits: true });
+  try {
+    mkdirSync(join(m.src, "agents"));
+    writeFileSync(join(m.src, "agents/longname.md"), "---\nname: longname\ndescription: d\n---\nbody\n");
+    mkdirSync(join(m.src, "rules"));
+    writeFileSync(join(m.src, "rules/perl.md"), "strict\n");
+    m.config([], { keepLocalEdits: true, install: { agents: ["longname@mine"], rules: ["perl@mine"] } });
+    await sync(m.ctx);
+    writeFileSync(join(m.home, ".claude/agents/.local.longname.md"), "mine\n");
+    writeFileSync(join(m.home, ".claude/rules/.local.perl.md"), "mine\n");
+    writeFileSync(join(m.home, ".codex/agents/.local.longname.toml"), "mine = 1\n");
+    const heads = async (name: string) => (await diffItems(m.ctx, { name })).items.map((i) => i.diff.split("\n").slice(0, 3)).sort();
+    assert.deepEqual(await heads("longname"), [
+      ["# agents/longname (user scope): a/ is the current render, b/ the files in agents/.local.longname.md", "--- a/.local.longname.md", "+++ b/.local.longname.md"],
+      ["# codex:agents/longname (user scope): a/ is the current render, b/ the files in .codex/agents/.local.longname.toml", "--- a/.local.longname.toml", "+++ b/.local.longname.toml"],
+    ]);
+    assert.deepEqual(await heads("perl"), [
+      ["# rules/perl (user scope): a/ is the current render, b/ the files in rules/.local.perl.md", "--- a/.local.perl.md", "+++ b/.local.perl.md"],
+    ]);
   } finally {
     m.cleanup();
   }

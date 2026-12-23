@@ -10841,7 +10841,7 @@ function applyPlan(plan, opts, lockPath, oldLock, landed) {
   const keep = new Set(opts.keep ?? []);
   const keeps = (key) => !opts.force && (opts.keepLocalEdits?.(key) ?? false);
   const detached = (key) => Boolean(oldLock[key]?.detached) && !(opts.reattach?.(key) ?? false);
-  const editsOf = (key, entry) => keeps(key) && entry && !entry.skipped && !entry.block && !entry.partial && !entry.detached ? localEdits(key, rootFor(key), entry) : [];
+  const editsOf = (key, entry) => keeps(key) && entry && !entry.skipped && !entry.block && !entry.detached ? localEdits(key, rootFor(key), entry) : [];
   const heldGone = new Map;
   for (const key of Object.keys(oldLock)) {
     if (planned.has(key) || keep.has(key))
@@ -11076,6 +11076,8 @@ function localEdits(key, root, entry) {
   const found = new Map;
   for (const [rel, hash] of Object.entries(entry.files)) {
     const at = inspect(root, rel, own);
+    if (entry.partial && at.kind !== "file")
+      continue;
     if (at.kind === "absent")
       found.set(rel, "deleted");
     else if (at.kind === "blocked")
@@ -11113,18 +11115,6 @@ function wouldHold(key, root, entry, output) {
   root = resolvePath5(root);
   if (entry.skipped || entry.block || entry.detached)
     return [];
-  if (entry.partial) {
-    const raced = [];
-    for (const [rel, buf] of output ?? []) {
-      const locked = entry.files[rel];
-      if (locked === undefined || inspect(root, rel, ownPath(key)).kind !== "file")
-        continue;
-      const disk = hashBuffer(readFileSync9(safeJoin(root, rel)));
-      if (disk !== locked && disk !== hashBuffer(buf))
-        raced.push({ path: rel, change: "modified" });
-    }
-    return raced;
-  }
   const edits = output ? heldEdits(key, root, entry, output) : localEdits(key, root, entry);
   return holds(edits) ? edits : [];
 }
@@ -11298,16 +11288,44 @@ function split(text) {
     lines.pop();
   return { lines, last };
 }
+var MAX_STEPS = 2000;
 function editScript(a, b) {
+  let head = 0;
+  while (head < a.length && head < b.length && a[head] === b[head])
+    head++;
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > head && endB > head && a[endA - 1] === b[endB - 1]) {
+    endA--;
+    endB--;
+  }
+  const ops = [];
+  for (let i = 0;i < head; i++)
+    ops.push({ kind: " ", line: a[i], a: i, b: i });
+  for (const op of search(a.slice(head, endA), b.slice(head, endB)))
+    ops.push({ ...op, a: op.a + head, b: op.b + head });
+  for (let i = 0;endA + i < a.length; i++)
+    ops.push({ kind: " ", line: a[endA + i], a: endA + i, b: endB + i });
+  return ops;
+}
+function replaceAll(a, b) {
+  return [
+    ...a.map((line, i) => ({ kind: "-", line, a: i, b: 0 })),
+    ...b.map((line, i) => ({ kind: "+", line, a: a.length, b: i }))
+  ];
+}
+function search(a, b) {
   const n = a.length;
   const m = b.length;
-  const max = n + m;
+  if (n === 0 || m === 0)
+    return replaceAll(a, b);
+  const max = Math.min(n + m, MAX_STEPS);
   const offset = max + 1;
   const v = new Int32Array(2 * max + 3);
   const trace = [];
-  let found = n === 0 && m === 0;
+  let found = false;
   for (let d = 0;d <= max && !found; d++) {
-    trace.push(v.slice());
+    trace.push(v.slice(offset - d - 1, offset + d + 2));
     for (let k = -d;k <= d; k += 2) {
       let x = k === -d || k !== d && v[offset + k - 1] < v[offset + k + 1] ? v[offset + k + 1] : v[offset + k - 1] + 1;
       let y = x - k;
@@ -11322,14 +11340,17 @@ function editScript(a, b) {
       }
     }
   }
+  if (!found)
+    return replaceAll(a, b);
   const ops = [];
   let x = n;
   let y = m;
   for (let d = trace.length - 1;d >= 0 && (x > 0 || y > 0); d--) {
     const t = trace[d];
+    const mid = d + 1;
     const k = x - y;
-    const prevK = k === -d || k !== d && t[offset + k - 1] < t[offset + k + 1] ? k + 1 : k - 1;
-    const prevX = d === 0 ? 0 : t[offset + prevK];
+    const prevK = k === -d || k !== d && t[mid + k - 1] < t[mid + k + 1] ? k + 1 : k - 1;
+    const prevX = d === 0 ? 0 : t[mid + prevK];
     const prevY = prevX - prevK;
     while (x > prevX && y > prevY) {
       x--;
@@ -11375,10 +11396,11 @@ function unifiedDiff(a, b, from, to) {
     let j = i;
     while (j < script.length && script[j].kind !== " ")
       j++;
-    if (j > i) {
-      const run = script.slice(i, j);
-      script.splice(i, j - i, ...run.filter((op) => op.kind === "-"), ...run.filter((op) => op.kind === "+"));
-    }
+    const run = script.slice(i, j);
+    for (const kind of ["-", "+"])
+      for (const op of run)
+        if (op.kind === kind)
+          script[i++] = op;
     i = j + 1;
   }
   const out = [`--- ${from}`, `+++ ${to}`];
@@ -11406,7 +11428,7 @@ function unifiedDiff(a, b, from, to) {
       break;
     }
     const hunk = script.slice(start, end);
-    const first = { a: Math.min(...hunk.map((op) => op.a)), b: Math.min(...hunk.map((op) => op.b)) };
+    const first = hunk.reduce((min, op) => ({ a: Math.min(min.a, op.a), b: Math.min(min.b, op.b) }), { a: Infinity, b: Infinity });
     const aCount = hunk.filter((op) => op.kind !== "+").length;
     const bCount = hunk.filter((op) => op.kind !== "-").length;
     out.push(`@@ -${range(first.a, aCount)} +${range(first.b, bCount)} @@`);
@@ -12348,7 +12370,7 @@ function reportHook(report, where) {
 `) : undefined };
 }
 function copyFailed(c) {
-  return c.outcome === "no-render" || c.outcome === "hermes-home-moved";
+  return c.outcome === "no-render" || c.outcome === "hermes-home-moved" || c.outcome === "blocked";
 }
 var HOME_MOVED = "the Hermes home changed since the last sync (run skilletor sync first)";
 function discardText(copies) {
@@ -12375,6 +12397,8 @@ function discardText(copies) {
         return `${head}not discarded: no render to put over it (see the warning)`;
       case "hermes-home-moved":
         return `${head}not discarded: ${HOME_MOVED}`;
+      case "blocked":
+        return `${head}not discarded, nothing written: ${(c.blockedBy ?? []).join(", ")} is not a file (move or remove it yourself, then run it again)`;
     }
   }).join(`
 `);
@@ -13242,9 +13266,12 @@ async function syncScopeRun(ctx, config, scopeCfg, scope, harnesses, opts, state
       item.announce = true;
     (rep.held ??= []).push(item);
   }
+  const reachable = (name) => Boolean(resolved.get(name)) && catalogs.get(name) !== null;
+  const untrusted = new Set(rep.trustRequests.map((t) => t.name));
+  const allRead = [...resolved.keys()].every((name) => reachable(name) || untrusted.has(name));
   const planned = new Set(plan.map((p) => p.key));
   for (const [key, mark] of Object.entries(marks)) {
-    if (!(key in heldNow) && !planned.has(key) && finalLock[key] && !result.removed.includes(key))
+    if (!(key in heldNow) && !planned.has(key) && finalLock[key] && !result.removed.includes(key) && !(allRead && reachable(finalLock[key].source) && !stillEdited(ctx, scope, harnesses, key, finalLock[key])))
       heldNow[key] = mark;
   }
   state.putHeld(lockPath, heldNow);
@@ -13253,7 +13280,6 @@ async function syncScopeRun(ctx, config, scopeCfg, scope, harnesses, opts, state
     rep.warnings.push(skillsWarning(parseLockKey(b.key).name, b.harness, b.missing));
   if (skills.length)
     rep.skillsMissing = skills;
-  const reachable = (name) => Boolean(resolved.get(name)) && catalogs.get(name) !== null;
   const served = new Map(expansions.map((x) => [x.label, x.foreign.flatMap((f) => f.served ? [f.served] : [])]));
   state.putUnreached(lockPath, scopeDrift(ctx, config, scope, harnesses, finalLock, served).filter((d) => d.sources.every(reachable)).map((d) => d.id));
   const before = state.sourcesRead(lockPath);
@@ -13265,10 +13291,9 @@ async function syncScopeRun(ctx, config, scopeCfg, scope, harnesses, opts, state
       read[name] = before[name];
   }
   state.putSourcesRead(lockPath, read);
-  const untrusted = new Set(rep.trustRequests.map((t) => t.name));
   if (renderSources(scopeCfg, finalLock).length === 0) {
     state.putRenderInputs(lockPath, undefined);
-  } else if ([...resolved.keys()].every((name) => reachable(name) || untrusted.has(name))) {
+  } else if (allRead) {
     state.putRenderInputs(lockPath, renderInputsHash(inputsOf()));
   }
   return rep;
@@ -13284,7 +13309,7 @@ function heldOf(ctx, scope, scopeCfg, lock) {
   const extraFiles = [];
   for (const [key, entry] of Object.entries(lock)) {
     const h = parseLockKey(key).harness;
-    if (isPluginKey(key) || h === undefined || !keeps.includes(h) || entry.skipped || entry.block || entry.partial || entry.detached)
+    if (isPluginKey(key) || h === undefined || !keeps.includes(h) || entry.skipped || entry.block || entry.detached)
       continue;
     const root = rootOfKey(rc, key) ?? targetDir;
     const edits = localEdits(key, root, entry);
@@ -13584,7 +13609,7 @@ async function diffItems(given, want, opts = {}) {
         const root = p.rootOf(key);
         const it = planned.get(key);
         const own = parseLockKey(key).target;
-        const dir = shownPath(base, targetDir, root, own);
+        const dir = shownPath(base, targetDir, root, parseLockKey(key).type === "skill" ? own : Object.keys(entry.files)[0] ?? own);
         if (!it || it.skipped) {
           if (!holds(localEdits(key, root, entry)))
             continue;
@@ -13593,7 +13618,7 @@ async function diffItems(given, want, opts = {}) {
         }
         if (heldEdits(key, root, entry, it.output).length === 0)
           continue;
-        const rel = (path) => path === own ? basename4(path) : path.slice(own.length + 1);
+        const rel = (path) => path.startsWith(`${own}/`) ? path.slice(own.length + 1) : basename4(path);
         const parts = [`# ${key} (${scope} scope): a/ is the current render, b/ the files in ${dir}
 `];
         for (const d of renderVsDisk(key, root, entry, it.output))
@@ -13665,7 +13690,7 @@ async function discardItems(given, want, opts = {}) {
           if (!pv.keepsEdits(key))
             continue;
           if (kept) {
-            if (!entry.partial && holds(localEdits(key, root, entry)))
+            if (holds(localEdits(key, root, entry)))
               copy.outcome = "no-render";
             continue;
           }
@@ -13708,12 +13733,16 @@ async function discardItems(given, want, opts = {}) {
         reattach: (key) => take.has(key)
       });
       for (const c of result.conflicts) {
-        out.warnings.push(`${c.key} (${scope} scope): ${c.path} is not a file and was left as it is: the render's file was not written there`);
+        const copy = copies.find((x) => x.key === c.key);
+        copy.outcome = "blocked";
+        delete copy.kept;
+        (copy.blockedBy ??= []).push(shownPath(base, targetDir, pv.rootOf(c.key), c.path));
       }
       const lockPath = join15(targetDir, "skilletor.lock.json");
       const marks = state.held(lockPath);
-      for (const key of take)
-        delete marks[key];
+      for (const copy of copies)
+        if (take.has(copy.key) && copy.outcome !== "blocked")
+          delete marks[copy.key];
       state.putHeld(lockPath, marks);
     }
     if (!known)
@@ -13814,7 +13843,22 @@ function fileDiff(rel, render, disk) {
   if (a === undefined || b === undefined)
     return `Binary files ${from} and ${to} differ
 `;
-  return unifiedDiff(a, b, from, to);
+  const [renderEnds, diskEnds] = [lineEnds(a), lineEnds(b)];
+  if (!renderEnds || !diskEnds || renderEnds === diskEnds)
+    return unifiedDiff(a, b, from, to);
+  const lf = (t) => t.replaceAll(`\r
+`, `
+`);
+  return `# ${rel}: line ends are ${diskEnds} on disk, ${renderEnds} in the render
+` + unifiedDiff(lf(a), lf(b), from, to);
+}
+function lineEnds(text) {
+  if (!text.includes(`
+`))
+    return;
+  if (!text.includes("\r"))
+    return "LF";
+  return /(?<!\r)\n/.test(text) ? undefined : "CRLF";
 }
 function textOf(b) {
   if (b.includes(0))
@@ -13897,8 +13941,16 @@ async function check(given, opts = {}) {
     };
     const unreached = new Set(state.unreached(lockPath));
     const read = state.sourcesRead(lockPath);
-    const held = state.held(lockPath);
-    const open = scopeDrift(ctx, config, scope, targets[scope], oldLock).filter((d) => !unreached.has(d.id) && d.sources.every(trusted) && !(d.key !== undefined && Object.hasOwn(held, d.key)));
+    const marks = Object.keys(state.held(lockPath)).filter((key) => Object.hasOwn(oldLock, key));
+    const drifts = scopeDrift(ctx, config, scope, targets[scope], oldLock);
+    const held = new Set(marks.filter((key) => stillEdited(ctx, scope, targets[scope], key, oldLock[key])));
+    for (const key of marks) {
+      if (held.has(key))
+        continue;
+      const orphan = drifts.some((d) => d.id === `orphan:${key}`);
+      drifts.push({ kind: "declared", id: `unheld:${key}`, sources: orphan ? [] : [oldLock[key].source], key });
+    }
+    const open = drifts.filter((d) => !unreached.has(d.id) && d.sources.every(trusted) && !(d.key !== undefined && held.has(d.key)));
     for (const kind of ["targets", "layout", "declared"]) {
       if (!open.some((d) => d.kind === kind))
         continue;
@@ -13955,6 +14007,16 @@ async function check(given, opts = {}) {
   }
   return out;
 }
+function stillEdited(ctx, scope, harnesses, key, entry) {
+  const rc = rootContextOf(ctx, scope);
+  if (scope === "user" && !harnesses.includes("hermes"))
+    rc.hermesHome = recordedHermesHome(ctx);
+  try {
+    return holds(localEdits(key, rootOfKey(rc, key) ?? targetDirOf(ctx, scope), entry));
+  } catch {
+    return true;
+  }
+}
 var CHECK_CONCURRENCY = 8;
 function limited(max) {
   let running = 0;
@@ -14008,7 +14070,7 @@ function moveHermesHome(ctx, state, targetDir, rc, harnesses, warnings, keepEdit
     const rootOfOld = (key) => rootOfKey(old, key) ?? targetDir;
     const edited = keepEdits ? moved.filter((key) => {
       const e = lock[key];
-      return !e.skipped && !e.block && !e.partial && holds(localEdits(key, rootOfOld(key), e));
+      return !e.skipped && !e.block && holds(localEdits(key, rootOfOld(key), e));
     }) : [];
     apply([], {
       targetDir,

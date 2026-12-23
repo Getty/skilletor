@@ -2,8 +2,8 @@
 // on top of the per-module tests. No network.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { existsSync } from "node:fs";
 import { join, resolve as resolvePath } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -134,7 +134,18 @@ test("a symlink committed in a git source is rejected after resolve", { skip: NO
 
     const src = new GitSource({ url: pathToFileURL(resolvePath(bare)).href, cacheRoot: join(tmp.dir, "cache") });
     const loc = await src.resolve();
-    assert.throws(() => scan(loc.dir), (e: unknown) => e instanceof CatalogError);
+    const git = (...args: string[]) => spawnSync("git", args, { cwd: loc.dir, encoding: "utf8" }).stdout;
+    assert.match(git("ls-tree", "HEAD", "skills/x/leak"), /^120000 blob /, "a link is committed");
+    if (git("config", "--type=bool", "--get", "core.symlinks").trim() === "false") {
+      // Git for Windows' default, also where links can be created (k322): git checks the link out
+      // as a plain file holding its target's path. It leads nowhere, so there is nothing to reject.
+      const leak = join(loc.dir, "skills/x/leak");
+      assert.ok(lstatSync(leak).isFile(), "a regular file, no link");
+      assert.equal(readFileSync(leak, "utf8"), git("cat-file", "blob", "HEAD:skills/x/leak"));
+      assert.doesNotThrow(() => scan(loc.dir));
+    } else {
+      assert.throws(() => scan(loc.dir), (e: unknown) => e instanceof CatalogError);
+    }
   } finally {
     tmp.cleanup();
   }

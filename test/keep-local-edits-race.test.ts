@@ -78,3 +78,41 @@ test("--force overwrites an edit made between the check and the writes, as befor
     tmp.cleanup();
   }
 });
+
+// k322: the raced edit outlives the item. The entry that race leaves is partial; the item no longer
+// declared (uninstalled, or gone from its source) or rendering empty, the next sync holds the edited
+// file instead of deleting it. Undone, nothing is held: the item updates, or goes – the files the
+// raced sync wrote, and those it did not reach, are no edits.
+test("k322: a raced edit is held when the item is then dropped or renders empty; undone, the item heals or goes", () => {
+  const tmp = makeTmpDir();
+  try {
+    const at = (rel: string) => join(tmp.dir, "skills/foo", rel);
+    const entry = () => readLock(join(tmp.dir, "skilletor.lock.json"))["hermes:skills/foo"];
+    const v2 = { "skills/foo/a.md": "a2\n", "skills/foo/b.md": "b2\n", "skills/foo/c.md": "c2\n" };
+    const race = () => {
+      apply(plan({ "skills/foo/a.md": "a1\n", "skills/foo/b.md": "b1\n", "skills/foo/c.md": "c1\n" }), keeps(tmp.dir, true));
+      beforeWrite = () => writeFileSync(at("b.md"), "mine\n");
+      assert.equal(apply(plan(v2), keeps(tmp.dir)).held.length, 1);
+      assert.equal(entry()?.partial, true);
+    };
+    const mine = [{ path: "skills/foo/b.md", change: "modified" as const }];
+
+    race();
+    const gone = apply([], keeps(tmp.dir));
+    assert.deepEqual([gone.removed, gone.held], [[], [{ key: "hermes:skills/foo", paths: mine, sourceMoved: false, removal: "undeclared" }]]);
+    const empty = apply([{ ...plan({})[0]!, skipped: "renders-empty" }], keeps(tmp.dir));
+    assert.deepEqual([empty.removed, empty.held], [[], [{ key: "hermes:skills/foo", paths: mine, sourceMoved: false, removal: "renders-empty" }]]);
+    assert.equal(readFileSync(at("b.md"), "utf8"), "mine\n");
+
+    writeFileSync(at("b.md"), "b1\n"); // undone: the raced sync's work is finished
+    const healed = apply(plan(v2), keeps(tmp.dir));
+    assert.deepEqual([healed.held, healed.updated, entry()?.partial], [[], ["hermes:skills/foo"], undefined]);
+    assert.deepEqual(["a.md", "b.md", "c.md"].map((f) => readFileSync(at(f), "utf8")), ["a2\n", "b2\n", "c2\n"]);
+
+    race();
+    writeFileSync(at("b.md"), "b1\n");
+    assert.deepEqual([apply([], keeps(tmp.dir)).removed, entry()], [["hermes:skills/foo"], undefined]);
+  } finally {
+    tmp.cleanup();
+  }
+});

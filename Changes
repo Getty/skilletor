@@ -1,54 +1,54 @@
 Revision history for skilletor and Skilletor, its Perl distribution
 
 {{$NEXT}}
+  - A Hermes skill changed in place, by you or by Hermes' agent, is now kept
+    instead of overwritten: it is "held", with no update and no removal, also
+    after uninstall. The new keepLocalEdits config key picks the targets that
+    do this: a list of claude, codex and hermes (default ["hermes"]), true
+    for all or false for none. Only a changed or deleted file holds an item;
+    added files stay and hold nothing. sync --force overwrites or removes
+    held items too. Codex rules and "into": "plugin" skills are never held
+    and cannot be detached.
+  - Upgrade every skilletor on a machine together, also the CLI a Hermes
+    plugin runs: they share their state, and 0.11.4 rejects a config naming
+    keepLocalEdits, overwrites held items and forgets detached ones.
+  - sync, status and the hooks report held items (the hooks once, and again
+    when the source changes) and leave the choice to you; status says missing
+    when all files are gone. check ignores a held item until its edits are
+    undone, then asks for a sync.
+  - New command skilletor diff [type:]name shows how each edited copy of
+    that item differs from what a sync would write. Where all line ends of a
+    file differ (Hermes on Windows writes CRLF), one line says so.
+  - New command skilletor discard [type:]name (--scope, --target
+    claude|codex|hermes) puts the source's version over each held or detached
+    copy and restores deleted files; a held copy no longer declared or
+    rendering empty is removed. Added files stay. A directory where a file
+    belongs makes it fail (exit 1).
+  - New command skilletor detach [type:]name (same options) makes installed
+    copies your own: the files and the config stay, and sync (even --force),
+    the hooks and check pass them by. It lasts until the item leaves the
+    config or you run discard.
+  - When the Hermes home changes, skills with local edits and detached ones
+    stay in the old home, no longer tracked, and what is declared installs
+    anew in the new one. Until the next sync, discard and detach leave Hermes
+    copies alone (exit 1).
   - Claude Code: the session-start sync and the in-session check cover the
     checkout the session works in now, also a worktree it moved into, not
     only the project it started in. A directory without its own
     .claude/skilletor.json leaves the session's project in place.
+  - Under Codex, a session that moves into another checkout between turns
+    gets its project rules with the next prompt, replacing the earlier ones;
+    in a place without rules it is told that the old ones no longer apply.
+  - Codex started from a Claude Code shell no longer syncs, or gets the rules
+    of, the project that shell's CLAUDE_PROJECT_DIR names, only the one of
+    its own directory. SKILLETOR_PROJECT_DIR still counts.
   - On Windows, skilletor add ends the real git behind Git for Windows'
-    wrapper when its probe of a generic host runs into the time limit, so
-    no git is left running and connected.
-  - skilletor add and source remove report a "sources" that is not an
-    object as the config error it is, before anything is written, instead
-    of reading a list as sources; add no longer replaces "sources": null.
+    wrapper when its probe of a generic host runs into the time limit.
+  - skilletor add and source remove report a "sources" that is not an object
+    as a config error before anything is written; add no longer replaces
+    "sources": null.
   - An error naming a source, an item, an address or a --path from the
     command line stays on one line: a newline in it shows as \n.
-  - Items edited in place on a target named by the new keepLocalEdits config
-    key (default ["hermes"]) are held: no update, no removal, lock entry
-    kept. Only a changed or deleted file holds an item; files only added to
-    it are shown by status and diff, never deleted, and hold nothing. An
-    unowned file equal to the render is adopted, and an edit that lands
-    while a sync writes holds the item there. sync, status and the hooks
-    report held items (the hooks once, and again when the source moves; they
-    leave the choice to the user); check does not count them. skilletor
-    diff [type:]name shows every item with local edits against its render,
-    and a copy a sync left half-written. .DS_Store, Thumbs.db and
-    desktop.ini are never local edits.
-  - New command skilletor discard [type:]name (--scope, --project-dir,
-    --target claude|codex|hermes) puts the source's version over each copy
-    held for local edits (edited, missing, no longer declared, rendering
-    empty, interrupted mid-write) and over each detached copy, restoring
-    deleted files and reinstalling an item that is gone; files the render
-    lacks stay and are named. sync --force overwrites edited files too.
-  - New command skilletor detach [type:]name (same options) makes each
-    installed copy the user's own: the files stay, the config is untouched,
-    and sync (even --force), the hooks and check pass it by. status shows
-    it as detached; the mark goes when the item leaves the config, and
-    skilletor discard takes it back.
-  - The sync report, status and hook context name skilletor discard and
-    skilletor detach and leave the choice to the user. status says missing
-    for a held skill whose files are all gone.
-  - Under Codex, a session that moves into another checkout between turns
-    gets that checkout's project rules at the start of the next prompt's
-    context, once per move, with a line saying that they replace those of
-    the checkout it came from and which file to read if Codex cuts them.
-  - Under Codex, a session that moves from a checkout with project rules to
-    a place without any gets one line saying that the old rules do not apply
-    there.
-  - Codex started from a Claude Code shell no longer syncs, or gets the
-    rules of, the project that shell's CLAUDE_PROJECT_DIR names; the project
-    is the git top level of its own directory. SKILLETOR_PROJECT_DIR still
-    counts.
 
 0.11.4    2026-12-19 06:12:13Z
   - On Windows, a git source that runs into its time limit ends the real git

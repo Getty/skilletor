@@ -64,3 +64,72 @@ test("a line that ends in a newline on one side only is deleted and inserted", (
 test("CRLF lines are compared and shown as they are", () => {
   assert.equal(unifiedDiff("a\r\nb\r\n", "a\r\nc\r\n", "a/f", "b/f"), ["--- a/f", "+++ b/f", "@@ -1,2 +1,2 @@", " a\r", "-b\r", "+c\r", ""].join("\n"));
 });
+
+/** Runs `f` with the bytes its Int32Array.slice copies (the search's saved frontiers) bounded: past
+ *  `limit` a copy throws, so a search without bounds fails here instead of eating the memory. */
+function bounded<T>(limit: number, f: () => T): T {
+  const real = Int32Array.prototype.slice;
+  let bytes = 0;
+  Int32Array.prototype.slice = function (this: Int32Array, start?: number, end?: number) {
+    const copy = real.call(this, start, end);
+    if ((bytes += copy.byteLength) > limit) throw new Error(`the search saved more than ${limit} bytes`);
+    return copy;
+  } as typeof real;
+  try {
+    return f();
+  } finally {
+    Int32Array.prototype.slice = real;
+  }
+}
+const MB = 1024 * 1024;
+
+// k322: an added 20,000-line file took 3.2 GB. One side empty needs no search – nor does a pure
+// insertion between equal lines – and a run of 200,000 lines is no argument list either.
+test("k322: a large file added, gone or inserted into costs no search", () => {
+  const n = 200_000;
+  const big = lines(n);
+  bounded(MB, () => {
+    const added = unifiedDiff("", big, "/dev/null", "b/f").split("\n");
+    assert.deepEqual([added.length, added[2], added[3], added.at(-2)], [n + 4, `@@ -0,0 +1,${n} @@`, "+l1", `+l${n}`]);
+    assert.equal(unifiedDiff(big, "", "a/f", "/dev/null").split("\n")[2], `@@ -1,${n} +0,0 @@`);
+    const inserted = unifiedDiff("head\ntail\n", `head\n${big}tail\n`, "a/f", "b/f").split("\n");
+    assert.deepEqual([inserted[2], inserted[3], inserted[4], inserted.at(-2)], [`@@ -1,2 +1,${n + 2} @@`, " head", "+l1", " tail"]);
+  });
+});
+
+// k322: two texts further apart than the search goes: everything between the common first and last
+// lines is replaced – a valid diff, the line both share in the middle deleted and inserted too.
+test("k322: texts too far apart are replaced between their common ends, in bounded memory", () => {
+  const text = (own: string) => `same\n${Array.from({ length: 3000 }, (_, i) => (i === 1500 ? "both" : `${own}${i}`)).join("\n")}\nend\n`;
+  const out = bounded(20 * MB, () => unifiedDiff(text("a"), text("b"), "a/f", "b/f")).split("\n");
+  assert.deepEqual([out[2], out[3], out.at(-2)], ["@@ -1,3002 +1,3002 @@", " same", " end"]);
+  assert.deepEqual([out.filter((l) => l === "-both").length, out.filter((l) => l === "+both").length, out.includes(" both")], [1, 1, false]);
+});
+
+// Trimming the common ends and saving less of each step changes no result: against a plain
+// longest-common-subsequence table, random texts keep as many lines as can be kept, and the
+// script's two sides are the two texts.
+test("k322: random texts: the diff's sides are the texts, and as many lines are kept as can be", () => {
+  let seed = 322;
+  const rand = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  for (let round = 0; round < 300; round++) {
+    const a = Array.from({ length: rand(12) }, () => "abcd"[rand(4)]!);
+    const b = Array.from({ length: rand(12) }, () => "abcd"[rand(4)]!);
+    const pad = Array.from({ length: 3 }, () => "p");
+    const all = (x: string[]) => [...pad, "A", ...x, "Z", ...pad];
+    const A = all(a), B = all(b);
+    if (A.join() === B.join()) continue;
+    const table = Array.from({ length: A.length + 1 }, () => new Array<number>(B.length + 1).fill(0));
+    for (let i = A.length - 1; i >= 0; i--) for (let j = B.length - 1; j >= 0; j--) {
+      table[i]![j] = A[i] === B[j] ? table[i + 1]![j + 1]! + 1 : Math.max(table[i + 1]![j]!, table[i]![j + 1]!);
+    }
+    const body = unifiedDiff(A.join("\n") + "\n", B.join("\n") + "\n", "a", "b").split("\n").slice(2, -1).filter((l) => !l.startsWith("@@"));
+    const deleted = body.filter((l) => l[0] === "-").length;
+    const added = body.filter((l) => l[0] === "+").length;
+    assert.deepEqual([deleted, added], [A.length - table[0]![0]!, B.length - table[0]![0]!], `${a.join("")} -> ${b.join("")}`);
+    for (const [side, text] of [["-", A], ["+", B]] as const) {
+      const shown = body.filter((l) => l[0] === " " || l[0] === side).map((l) => l.slice(1)).join("");
+      assert.ok(text.join("").includes(shown), `${side} ${a.join("")} -> ${b.join("")}`);
+    }
+  }
+});

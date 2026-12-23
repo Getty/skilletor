@@ -1249,10 +1249,17 @@ async function syncScopeRun(
     if (marks[h.key] !== mark) item.announce = true;
     (rep.held ??= []).push(item);
   }
+  // Drift counts as tried only by a sync that read the sources it needs (k70, below).
+  const reachable = (name: string) => Boolean(resolved.get(name)) && catalogs.get(name) !== null;
+  const untrusted = new Set(rep.trustRequests.map((t) => t.name));
+  const allRead = [...resolved.keys()].every((name) => reachable(name) || untrusted.has(name));
   // One this sync did not reach (its source unreadable) keeps its mark: no announcement anew later.
+  // But when every source was read (a template error, an item its source lacks) and its edits are
+  // gone (k322), the mark goes: `check` asked for this sync because of them, and not for another.
   const planned = new Set(plan.map((p) => p.key));
   for (const [key, mark] of Object.entries(marks)) {
-    if (!(key in heldNow) && !planned.has(key) && finalLock[key] && !result.removed.includes(key)) heldNow[key] = mark;
+    if (!(key in heldNow) && !planned.has(key) && finalLock[key] && !result.removed.includes(key) &&
+      !(allRead && reachable(finalLock[key].source) && !stillEdited(ctx, scope, harnesses, key, finalLock[key]))) heldNow[key] = mark;
   }
   state.putHeld(lockPath, heldNow);
 
@@ -1266,7 +1273,6 @@ async function syncScopeRun(
   // counted by `check` again; the next sync, for whatever reason it runs, tries it anew.
   // Drift kept by a source that could not be resolved, scanned or trusted stays open (spec
   // §14.3, k70). (A source served from its cache was read: what it lacks comes with a move.)
-  const reachable = (name: string) => Boolean(resolved.get(name)) && catalogs.get(name) !== null;
   const served = new Map(expansions.map((x) => [x.label, x.foreign.flatMap((f) => (f.served ? [f.served] : []))]));
   state.putUnreached(lockPath, scopeDrift(ctx, config, scope, harnesses, finalLock, served)
     .filter((d) => d.sources.every(reachable)).map((d) => d.id));
@@ -1284,10 +1290,9 @@ async function syncScopeRun(
   // it. A source it could not read left its items as they were, so the earlier record stays
   // and a change stays open, like drift that source keeps; an untrusted source waits for
   // trust, not for a sync. A scope that renders nothing has nothing a var could make stale.
-  const untrusted = new Set(rep.trustRequests.map((t) => t.name));
   if (renderSources(scopeCfg, finalLock).length === 0) {
     state.putRenderInputs(lockPath, undefined);
-  } else if ([...resolved.keys()].every((name) => reachable(name) || untrusted.has(name))) {
+  } else if (allRead) {
     state.putRenderInputs(lockPath, renderInputsHash(inputsOf()));
   }
   return rep;
@@ -1308,7 +1313,7 @@ function heldOf(ctx: EngineContext, scope: ScopeName, scopeCfg: ScopeConfig, loc
   const extraFiles: NonNullable<StatusScope["extraFiles"]> = [];
   for (const [key, entry] of Object.entries(lock)) {
     const h = parseLockKey(key).harness;
-    if (isPluginKey(key) || h === undefined || !keeps.includes(h) || entry.skipped || entry.block || entry.partial || entry.detached) continue;
+    if (isPluginKey(key) || h === undefined || !keeps.includes(h) || entry.skipped || entry.block || entry.detached) continue;
     const root = rootOfKey(rc, key) ?? targetDir;
     const edits = localEdits(key, root, entry);
     // Every file of the lock gone: missing, as the sync report calls it (k311).
@@ -1784,7 +1789,8 @@ export async function diffItems(given: EngineContext, want: { type?: ItemType; n
         const root = p.rootOf(key);
         const it = planned.get(key);
         const own = parseLockKey(key).target;
-        const dir = shownPath(base, targetDir, root, own);
+        // A file item's file is not at its key's path (`agents/.local.foo.md`, spec §6.4).
+        const dir = shownPath(base, targetDir, root, parseLockKey(key).type === "skill" ? own : Object.keys(entry.files)[0] ?? own);
         if (!it || it.skipped) {
           if (!holds(localEdits(key, root, entry))) continue; // the sync removes it; files only the disk has stay
           out.warnings.push(`${key} (${scope} scope) is held (local edits) but ${it ? "renders empty now" : "no longer declared"}: ` +
@@ -1792,7 +1798,7 @@ export async function diffItems(given: EngineContext, want: { type?: ItemType; n
           continue;
         }
         if (heldEdits(key, root, entry, it.output).length === 0) continue;
-        const rel = (path: string) => (path === own ? basename(path) : path.slice(own.length + 1));
+        const rel = (path: string) => (path.startsWith(`${own}/`) ? path.slice(own.length + 1) : basename(path));
         const parts = [`# ${key} (${scope} scope): a/ is the current render, b/ the files in ${dir}\n`];
         for (const d of renderVsDisk(key, root, entry, it.output)) parts.push(fileDiff(rel(d.path), d.render, d.disk));
         out.items.push({ key, scope, diff: parts.join("") });
@@ -1855,7 +1861,8 @@ function hermesHomeMoved(ctx: EngineContext, targets: TargetSelection, scope: Sc
  * each detached copy gets what `sync --force` would make of it, and only those copies: the render
  * over it, a missing one installed anew, one no longer declared (or rendering empty) removed with
  * its edits. Files the render lacks stay and are named. The hold ends (its held.json mark goes); a
- * detached copy is skilletor's again. A sync's own steps up to the plan, under the sync lock; no
+ * detached copy is skilletor's again. A copy with a directory where a file belongs is `blocked`:
+ * nothing of it is written, its hold stays. A sync's own steps up to the plan, under the sync lock; no
  * other copy, record or file of the scope is touched.
  */
 export async function discardItems(given: EngineContext, want: { type?: ItemType; name: string }, opts: ItemOptions = {}): Promise<DiscardReport> {
@@ -1897,7 +1904,7 @@ export async function discardItems(given: EngineContext, want: { type?: ItemType
           if (!pv.keepsEdits(key)) continue;
           if (kept) {
             // Its source is out of reach (the warning says why): no render to put over the edits.
-            if (!entry.partial && holds(localEdits(key, root, entry))) copy.outcome = "no-render";
+            if (holds(localEdits(key, root, entry))) copy.outcome = "no-render";
             continue;
           }
           edits = wouldHold(key, root, entry, it && !it.skipped ? it.output : undefined);
@@ -1934,12 +1941,16 @@ export async function discardItems(given: EngineContext, want: { type?: ItemType
         targetDir, force: true, keep: Object.keys(pv.oldLock).filter((key) => !take.has(key)), rootOf: pv.rootOf,
         reattach: (key) => take.has(key),
       });
+      // Blocked even with force (k322): nothing of the copy was written, so its hold and mark stay.
       for (const c of result.conflicts) {
-        out.warnings.push(`${c.key} (${scope} scope): ${c.path} is not a file and was left as it is: the render's file was not written there`);
+        const copy = copies.find((x) => x.key === c.key)!;
+        copy.outcome = "blocked";
+        delete copy.kept;
+        (copy.blockedBy ??= []).push(shownPath(base, targetDir, pv.rootOf(c.key), c.path));
       }
       const lockPath = join(targetDir, "skilletor.lock.json");
       const marks = state.held(lockPath);
-      for (const key of take) delete marks[key];
+      for (const copy of copies) if (take.has(copy.key) && copy.outcome !== "blocked") delete marks[copy.key];
       state.putHeld(lockPath, marks);
     }
     if (!known) out.unknown = true;
@@ -2032,7 +2043,8 @@ function itemKeys(p: PlanPreview, matches: (type: ItemType, name: string) => boo
   return { keys: [...keys].sort(), declared: p.explicit.some((i) => matches(i.type, i.name)) };
 }
 
-/** One file's unified diff: `a/` the render, `b/` the disk, `/dev/null` for a side without it. */
+/** One file's unified diff: `a/` the render, `b/` the disk, `/dev/null` for a side without it.
+ *  A file whose line ends all differ gets a line saying so first, and hunks without them. */
 function fileDiff(rel: string, render: Buffer | undefined, disk: Buffer | undefined): string {
   const from = render === undefined ? "/dev/null" : `a/${rel}`;
   const to = disk === undefined ? "/dev/null" : `b/${rel}`;
@@ -2040,7 +2052,19 @@ function fileDiff(rel: string, render: Buffer | undefined, disk: Buffer | undefi
   const a = text(render);
   const b = text(disk);
   if (a === undefined || b === undefined) return `Binary files ${from} and ${to} differ\n`;
-  return unifiedDiff(a, b, from, to);
+  // Every line end differs, as when Hermes on Windows writes an LF file back with CRLF (k322): one
+  // line says so, and the hunks show the text's own changes only. Mixed line ends are shown as they are.
+  const [renderEnds, diskEnds] = [lineEnds(a), lineEnds(b)];
+  if (!renderEnds || !diskEnds || renderEnds === diskEnds) return unifiedDiff(a, b, from, to);
+  const lf = (t: string) => t.replaceAll("\r\n", "\n");
+  return `# ${rel}: line ends are ${diskEnds} on disk, ${renderEnds} in the render\n` + unifiedDiff(lf(a), lf(b), from, to);
+}
+
+/** A text's line ends: LF when it holds no CR, CRLF when each has one; undefined for mixed or none. */
+function lineEnds(text: string): "LF" | "CRLF" | undefined {
+  if (!text.includes("\n")) return undefined;
+  if (!text.includes("\r")) return "LF";
+  return /(?<!\r)\n/.test(text) ? undefined : "CRLF";
 }
 
 /** A file's text, or undefined for one that is not text: a NUL byte or no valid UTF-8. */
@@ -2097,7 +2121,8 @@ export interface CheckReport {
   layoutChanged?: ScopeName[];
   /** Scopes whose lock does not match what the config declares: an item added, removed or
    *  moved to another source, a wildcard or bundle with nothing installed (spec §14.3, k70),
-   *  an item a failed sync left partial (spec §6.2, k71). Absent when none. */
+   *  an item a failed sync left partial (spec §6.2, k71), a held item whose local edits are
+   *  gone (k322). Absent when none. */
   declaredChanged?: ScopeName[];
   /** Scopes whose render inputs – the config's vars, the project's git remote – differ from
    *  what the last sync rendered with, or were never recorded (spec §14.3, k76). Absent when none. */
@@ -2159,10 +2184,17 @@ export async function check(given: EngineContext, opts: CheckOptions = {}): Prom
     const unreached = new Set(state.unreached(lockPath));
     const read = state.sourcesRead(lockPath);
     // An entry the last sync held for its local edits (k309) waits for the user, not for a sync:
-    // none of its drift counts, whatever that sync left unreached.
-    const held = state.held(lockPath);
-    const open = scopeDrift(ctx, config, scope, targets[scope], oldLock)
-      .filter((d) => !unreached.has(d.id) && d.sources.every(trusted) && !(d.key !== undefined && Object.hasOwn(held, d.key)));
+    // none of its drift counts, whatever that sync left unreached. Its edits undone, or its
+    // archived files back (k322), it waits for a sync: that one brings what the hold kept out.
+    const marks = Object.keys(state.held(lockPath)).filter((key) => Object.hasOwn(oldLock, key));
+    const drifts = scopeDrift(ctx, config, scope, targets[scope], oldLock);
+    const held = new Set(marks.filter((key) => stillEdited(ctx, scope, targets[scope], key, oldLock[key]!)));
+    for (const key of marks) {
+      if (held.has(key)) continue;
+      const orphan = drifts.some((d) => d.id === `orphan:${key}`); // removed without its source
+      drifts.push({ kind: "declared", id: `unheld:${key}`, sources: orphan ? [] : [oldLock[key]!.source], key });
+    }
+    const open = drifts.filter((d) => !unreached.has(d.id) && d.sources.every(trusted) && !(d.key !== undefined && held.has(d.key)));
     for (const kind of ["targets", "layout", "declared"] as const) {
       if (!open.some((d) => d.kind === kind)) continue;
       out.changed = true;
@@ -2218,6 +2250,18 @@ export async function check(given: EngineContext, opts: CheckOptions = {}): Prom
     }
   }
   return out;
+}
+
+/** Does an entry the last sync held still have the local edits that hold it (k322)? One that cannot
+ *  be read counts as edited. Its root is the sync's: with Hermes no target, the recorded home. */
+function stillEdited(ctx: EngineContext, scope: ScopeName, harnesses: Harness[], key: string, entry: LockEntry): boolean {
+  const rc = rootContextOf(ctx, scope);
+  if (scope === "user" && !harnesses.includes("hermes")) rc.hermesHome = recordedHermesHome(ctx);
+  try {
+    return holds(localEdits(key, rootOfKey(rc, key) ?? targetDirOf(ctx, scope), entry));
+  } catch {
+    return true;
+  }
 }
 
 /** How many sources `check` asks at once (spec §8, k302): N unreachable sources cost about
@@ -2321,7 +2365,7 @@ function moveHermesHome(
     const edited = keepEdits
       ? moved.filter((key) => {
         const e = lock[key]!;
-        return !e.skipped && !e.block && !e.partial && holds(localEdits(key, rootOfOld(key), e));
+        return !e.skipped && !e.block && holds(localEdits(key, rootOfOld(key), e));
       })
       : [];
     apply([], {

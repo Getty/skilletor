@@ -22,8 +22,9 @@ gone (a skill directory Hermes' curator archived to `skills/.archive/`) makes it
 held all the same. Nothing of it is written or deleted and its lock entry stays: no update
 when the source moves, no reinstall, no removal when no longer declared or rendering empty.
 Edits that equal the new render are none — the item updates. Never held: plugin items
-(`plugin:`), Codex rule sections, a partial entry (but see the write below). Targets not
-named overwrite and report `overwritten` as before.
+(`plugin:`), Codex rule sections. A partial entry (§ Partial syncs) is held only when a file
+of it has other bytes than the lock; a file missing there holds nothing. Targets not named
+overwrite and report `overwritten` as before.
 
 - **Added files hold nothing.** A file the lock does not know in a skill's directory (`.venv`,
   `venv`, `env`, `.env`, `node_modules`, `__pycache__`, `.pytest_cache`, `.mypy_cache`,
@@ -63,6 +64,10 @@ a held item is also in `unchanged`.
 - `skilletor diff [type:]<name> [--scope user|project|all]`: per copy with local edits (held —
   a copy a sync's write raced included — or with added files only) a unified diff, the render
   (`a/`) against the disk (`b/`), under `# <key> (<scope> scope): …` — every path that differs.
+  A file whose line ends are all CRLF on disk, LF in the render (Hermes on Windows writes CRLF
+  when it patches a skill) is compared with equal line ends: one comment line says so
+  (`# SKILL.md: line ends are CRLF on disk, LF in the render`), the hunks show only the real
+  edit. Mixed line ends show as `\r`.
   No local edits: no output, exit 0; held without a render (undeclared, empty): a stderr
   warning, exit 0; a name no scope declares or installs, or a type other than `skill`, `agent`,
   `rule`: exit 2. Writes nothing; waits for the sync lock like a sync.
@@ -81,9 +86,9 @@ per copy, `<key> (<scope> scope): <outcome>`. A name no scope declares or instal
 type or `--target`: exit 2.
 
 `skilletor discard <name>`: each copy a sync holds for its local edits (edited, missing, no
-longer declared, rendering empty, a write a sync's race left partial) and each detached copy
+longer declared, rendering empty, partial with an edited file) and each detached copy
 gets what `sync --force` would make of it — only those copies; no other item, copy or conflict
-is touched. The hold ends.
+is touched. The hold ends, unless the line says `not discarded`.
 
 | Outcome line | When |
 |---|---|
@@ -95,6 +100,7 @@ is touched. The hold ends.
 | `nothing to discard` | no local edits (also on a target `keepLocalEdits` does not name: a sync overwrites them anyway); the whole output when no copy is left to name |
 | `not discarded: no render to put over it (see the warning)` | its source cannot be read or rendered now — exit 1 |
 | `not discarded: the Hermes home changed since the last sync (run skilletor sync first)` | exit 1 |
+| `not discarded, nothing written: <path> is not a file (move or remove it yourself, then run it again)` | a directory where the item has a file; the copy stays held (or detached) — exit 1 |
 
 Files the render lacks stay and are named (`; files the render lacks stay: <paths>`), except
 on a copy that renders empty, whose files all stay.
@@ -131,14 +137,17 @@ everything it installed.
 
 A sync that stopped midway (a write error) keeps what it wrote; `status` marks the item
 `(partial: the last sync stopped midway)` and the next session resumes it. An edit that
-landed while the sync wrote leaves a partial entry too, held (§ Held above).
+landed while the sync wrote leaves a partial entry too. A partial item with an edited file is
+held (§ Held above), not resumed.
 
 ## When a sync is due — `check`
 
 `check` writes nothing and exits 1 when a sync is due: a source moved, the config no longer
 matches the lock, vars changed, the last sync stopped midway (exit 2: a usage or config
 error). What the last sync could not install although its source was there counts once. An
-item the last sync held for its local edits never counts, nor does a detached copy.
+item the last sync held does not count while its local edits are on disk; once they are undone
+(or an archived skill is back) `check` asks for a sync, which brings the update the hold kept
+out. A detached copy never counts.
 
 ## What syncs on its own — the hooks
 

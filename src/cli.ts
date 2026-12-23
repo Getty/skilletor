@@ -395,7 +395,8 @@ export async function run(argv: string[]): Promise<number> {
       case "discard":
       case "detach": {
         // k311: one line per copy on stdout; an unknown item exits 2 as diff does, a copy left undone
-        // for a reason a later run can mend (no render, a moved Hermes home) exits 1.
+        // for a reason a later run can mend (no render, a moved Hermes home, a directory in the
+        // way) exits 1.
         const item = itemOperand(cmd, flags.rest[0]!);
         if ("error" in item) {
           printLines(process.stderr, [`skilletor: ${item.error}`]);
