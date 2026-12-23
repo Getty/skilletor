@@ -1,0 +1,15 @@
+---
+class: standard
+created: 2026-12-23T19:34:54Z
+id: 325
+priority: low
+status: backlog
+tags:
+- tests
+- windows
+title: 'Tests: k302 concurrency case fails on a slow machine and with CODEX_HOME set,
+  and takes the next test with it'
+updated: 2026-12-23T19:34:54Z
+---
+
+test/check.test.ts, k302 (check asks up to 8 sources at once). On a slow Windows 11 VM the case takes 30 s alone; in the full suite with 4 workers it ran into its 60 s limit once (passed in the run before and alone). It sets GIT_CONFIG_* in process.env, so after its timeout it still runs and disturbs the next test in the file (k322: session-start brings the update ...), which then fails too. With CODEX_HOME exported both cases fail on Linux as well; test/setup.ts clears HERMES_HOME but not CODEX_HOME. Wanted: a limit of its own for the case or fewer sources, the variables passed to the child instead of process.env, CODEX_HOME cleared in setup.
